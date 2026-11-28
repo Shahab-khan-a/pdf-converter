@@ -1,0 +1,178 @@
+// FilePickerScreen — picks real files via fileManager, shows name / size /
+// page count, supports multi-select (merge / batch), remove, then Continue
+// to ConversionSettings. Picker cancel is a non-error; permission / picker
+// failures are shown in plain language.
+import React, { useState } from 'react';
+import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useTheme } from '../theme';
+import PrimaryButton from '../components/PrimaryButton';
+import EmptyState from '../components/EmptyState';
+import type { PickedFile, ToolId } from '../types';
+import * as fileManager from '../services/fileManager';
+
+type Props = { navigation: any; route: any };
+
+const TOOL_LABELS: Record<string, string> = {
+  'pdf-to-word': 'PDF to Word', 'word-to-pdf': 'Word to PDF', 'pdf-to-excel': 'PDF to Excel',
+  'pdf-to-jpg': 'PDF to JPG', 'pdf-to-png': 'PDF to PNG', 'pdf-to-pptx': 'PDF to PowerPoint',
+  'pptx-to-pdf': 'PowerPoint to PDF', 'pdf-to-text': 'PDF to Text',
+  'image-to-pdf': 'Image to PDF', 'png-to-pdf': 'PNG to PDF', 'jpg-to-pdf': 'JPG to PDF',
+  'ocr-scanner': 'OCR Scanner', 'merge-pdf': 'Merge PDF', 'split-pdf': 'Split PDF',
+  'compress-pdf': 'Compress PDF', 'rotate-pdf': 'Rotate PDF', 'extract-pages': 'Extract Pages',
+  'delete-pages': 'Delete Pages', 'reorder-pages': 'Reorder Pages',
+  'protect-pdf': 'Protect PDF', 'unlock-pdf': 'Unlock PDF', 'watermark-pdf': 'Add Watermark',
+};
+
+const PDF_TOOLS = new Set(['pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'pdf-to-png', 'pdf-to-pptx', 'pdf-to-text', 'merge-pdf', 'split-pdf', 'compress-pdf', 'rotate-pdf', 'extract-pages', 'delete-pages', 'reorder-pages', 'protect-pdf', 'unlock-pdf', 'watermark-pdf']);
+const IMAGE_TOOLS = new Set(['image-to-pdf', 'png-to-pdf', 'jpg-to-pdf', 'ocr-scanner']);
+const MULTI_TOOLS = new Set(['merge-pdf', 'image-to-pdf', 'ocr-scanner']);
+
+export function formatSize(bytes?: number | null): string {
+  if (bytes == null || Number.isNaN(bytes)) return 'Unknown size';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export default function FilePickerScreen({ navigation, route }: Props) {
+  const { colors, spacing } = useTheme();
+  const tool: ToolId = route?.params?.tool ?? 'pdf-to-word';
+  const [files, setFiles] = useState<PickedFile[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  const multi = MULTI_TOOLS.has(tool as string);
+  const label = TOOL_LABELS[tool as string] ?? 'Convert';
+
+  const pick = async () => {
+    setError(null);
+    setPicking(true);
+    try {
+      const fm: any = fileManager as any;
+      let picked: PickedFile[] | PickedFile | null = null;
+      if (tool === 'word-to-pdf' && typeof fm.pickWordFiles === 'function') {
+        picked = await fm.pickWordFiles({ multiple: multi });
+      } else if (tool === 'pptx-to-pdf' && typeof fm.pickPptFiles === 'function') {
+        picked = await fm.pickPptFiles({ multiple: multi });
+      } else if (IMAGE_TOOLS.has(tool as string) && typeof fm.pickImageFiles === 'function') {
+        picked = await fm.pickImageFiles({ multiple: multi });
+      } else if (typeof fm.pickPdfFiles === 'function') {
+        picked = await fm.pickPdfFiles({ multiple: multi });
+      } else if (typeof fm.pickFiles === 'function') {
+        picked = await fm.pickFiles({ multiple: multi });
+      } else {
+        throw new Error('No file picker is available in this build.');
+      }
+      if (!picked || (Array.isArray(picked) && picked.length === 0)) return; // user cancelled
+      const list = Array.isArray(picked) ? picked : [picked];
+      // Enrich with page count where the service offers it; never blocks picking.
+      const enriched = await Promise.all(
+        list.map(async (f: any) => {
+          if (f.pageCount != null) return f;
+          try {
+            const info = typeof fm.getFileInfo === 'function' ? await fm.getFileInfo(f.uri) : null;
+            return { ...f, pageCount: info?.pageCount ?? f.pageCount, size: f.size ?? info?.size };
+          } catch { return f; }
+        }),
+      );
+      setFiles((prev) => (multi ? [...prev, ...enriched] : enriched));
+    } catch (e: any) {
+      const msg = String(e?.message ?? e ?? '');
+      if (/cancel/i.test(msg)) return;
+      if (/permission|denied|not allowed/i.test(msg)) {
+        setError('Permission needed: allow file access in your device Settings, then try again.');
+      } else {
+        setError(msg || 'Could not open the file picker. Please try again.');
+      }
+    } finally {
+      setPicking(false);
+    }
+  };
+
+  const removeFile = (uri: string) => setFiles((prev) => prev.filter((f: any) => f.uri !== uri));
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.background, padding: spacing?.md ?? 16 }]}>
+      <Text style={[styles.title, { color: colors.onBackground }]}>{label}</Text>
+      <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
+        {multi ? 'Select one or more files. Tap a file to remove it.' : 'Select a file to convert.'}
+      </Text>
+
+      <TouchableOpacity
+        onPress={pick}
+        disabled={picking}
+        style={[styles.pickBox, { backgroundColor: colors.surface, borderColor: colors.outline ?? colors.surfaceVariant }]}
+        accessibilityRole="button"
+      >
+        <Text style={[styles.pickIcon, { color: colors.primary }]}>+</Text>
+        <Text style={[styles.pickText, { color: colors.primary }]}>{picking ? 'Opening picker…' : 'Browse files'}</Text>
+        <Text style={[styles.pickHint, { color: colors.onSurfaceVariant }]}>
+          {PDF_TOOLS.has(tool as string) ? 'PDF files' : tool === 'word-to-pdf' ? 'Word (.docx) files' : tool === 'pptx-to-pdf' ? 'PowerPoint (.pptx) files' : 'Image files (JPG / PNG)'}
+        </Text>
+      </TouchableOpacity>
+
+      {error && (
+        <View style={[styles.errorBox, { backgroundColor: colors.errorContainer ?? colors.surface }]}>
+          <Text style={[styles.errorText, { color: colors.error ?? colors.onSurface }]}>{error}</Text>
+          <TouchableOpacity onPress={pick}><Text style={{ color: colors.primary, fontWeight: '600', marginTop: 6 }}>Try again</Text></TouchableOpacity>
+        </View>
+      )}
+
+      {files.length === 0 ? (
+        <EmptyState title="No file selected yet" message="Browse and pick a file to see its name, size and page count here." actionLabel="Browse files" onActionPress={pick} />
+      ) : (
+        <FlatList
+          data={files}
+          keyExtractor={(f: any, i) => String(f.uri ?? f.name ?? i)}
+          renderItem={({ item, index }: any) => (
+            <View style={[styles.row, { backgroundColor: colors.surface }]}>
+              <View style={[styles.fileIcon, { backgroundColor: colors.primaryContainer ?? colors.surfaceVariant }]}>
+                <Text style={{ color: colors.primary, fontWeight: '800' }}>{(item.name ?? '?').slice(-3).toUpperCase()}</Text>
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[styles.fileName, { color: colors.onSurface }]} numberOfLines={1}>{item.name ?? item.uri?.split('/').pop()}</Text>
+                <Text style={[styles.fileMeta, { color: colors.onSurfaceVariant }]}>
+                  {formatSize(item.size)}{item.pageCount != null ? ` · ${item.pageCount} page${item.pageCount === 1 ? '' : 's'}` : ''}{multi ? ` · #${index + 1}` : ''}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => removeFile(item.uri)} accessibilityLabel={`Remove ${item.name}`}>
+                <Text style={[styles.remove, { color: colors.error ?? colors.primary }]}>✕</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        />
+      )}
+
+      <View style={styles.bottom}>
+        <PrimaryButton
+          title="Continue"
+          disabled={files.length === 0}
+          onPress={() => navigation.navigate('ConversionSettings', { tool, files })}
+        />
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.cancel}>
+          <Text style={{ color: colors.primary, fontWeight: '600' }}>Back</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  title: { fontSize: 24, fontWeight: '800' },
+  sub: { fontSize: 14, marginTop: 4, marginBottom: 16 },
+  pickBox: { borderWidth: 1, borderStyle: 'dashed', borderRadius: 16, padding: 22, alignItems: 'center', marginBottom: 16 },
+  pickIcon: { fontSize: 32, fontWeight: '300' },
+  pickText: { fontSize: 16, fontWeight: '700', marginTop: 4 },
+  pickHint: { fontSize: 13, marginTop: 4 },
+  errorBox: { borderRadius: 12, padding: 14, marginBottom: 12 },
+  errorText: { fontSize: 14, lineHeight: 20 },
+  row: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 12, marginBottom: 8 },
+  fileIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  rowText: { flex: 1 },
+  fileName: { fontSize: 15, fontWeight: '600' },
+  fileMeta: { fontSize: 13, marginTop: 2 },
+  remove: { fontSize: 18, padding: 6 },
+  bottom: { marginTop: 'auto', paddingTop: 12 },
+  cancel: { alignItems: 'center', padding: 12 },
+});
