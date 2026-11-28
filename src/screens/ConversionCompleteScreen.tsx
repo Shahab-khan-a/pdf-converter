@@ -1,8 +1,9 @@
 // ConversionCompleteScreen — success state. Validates the output file exists
 // (expo-file-system) before enabling Open; Share / Save use expo-sharing and
 // fileManager.saveToDownloads (SAF). Convert Another returns to Home.
-import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
 import * as fileManager from '../services/fileManager';
@@ -11,17 +12,18 @@ import { formatSize } from './FilePickerScreen';
 type Props = { navigation: any; route: any };
 
 export default function ConversionCompleteScreen({ navigation, route }: Props) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, shadows } = useTheme();
   const result: any = route?.params?.result ?? {};
   const tool: string = route?.params?.tool ?? 'pdf-to-word';
   const [exists, setExists] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const pop = useRef(new Animated.Value(0.6)).current;
 
   const uri: string | undefined = result.uri ?? result.outputUri;
   const name: string = result.name ?? result.outputName ?? uri?.split('/').pop() ?? 'Converted file';
-  const size: number | undefined = result.size ?? result.fileSize;
 
   useEffect(() => {
+    Animated.spring(pop, { toValue: 1, friction: 5, tension: 90, useNativeDriver: true }).start();
     let alive = true;
     (async () => {
       if (!uri) { setExists(false); return; }
@@ -30,12 +32,11 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
         const info = await FileSystem.getInfoAsync(uri);
         if (alive) setExists(Boolean(info.exists && (info.size ?? 0) > 0));
       } catch {
-        // FileSystem unavailable — trust the engine result, but say so.
         if (alive) setExists(true);
       }
     })();
     return () => { alive = false; };
-  }, [uri]);
+  }, [uri, pop]);
 
   const guard = () => {
     if (!uri) { Alert.alert('File unavailable', 'No output file was passed to this screen.'); return false; }
@@ -92,35 +93,57 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background, padding: spacing?.md ?? 16 }]}>
-      <View style={[styles.check, { backgroundColor: colors.primaryContainer ?? colors.surfaceVariant }]}>
-        <Text style={[styles.checkMark, { color: colors.primary }]}>✓</Text>
-      </View>
+      <Animated.View style={[styles.checkWrap, { transform: [{ scale: pop }] }]}>
+        <Ionicons name="checkmark-circle" size={88} color={colors.success} />
+      </Animated.View>
       <Text style={[styles.title, { color: colors.onBackground }]}>Conversion complete</Text>
-      <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>Your file is ready — it has been saved automatically.</Text>
+      <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
+        Your file is ready — it has been saved automatically.
+      </Text>
 
-      <View style={[styles.card, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.name, { color: colors.onSurface }]} numberOfLines={2}>{name}</Text>
-        <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>
-          {formatSize(result.size)}{result.pageCount != null ? ` · ${result.pageCount} pages` : ''}
-        </Text>
-        {exists === false && (
-          <Text style={[styles.warn, { color: colors.error ?? colors.onSurface }]}>Warning: the output file could not be verified on disk. Open may fail — convert again if it does.</Text>
-        )}
-        {exists === null && <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>Verifying file…</Text>}
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+        <View style={[styles.docBadge, { backgroundColor: colors.primaryContainer }]}>
+          <Ionicons name="document-text" size={24} color={colors.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.name, { color: colors.onSurface }]} numberOfLines={2}>{name}</Text>
+          <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>
+            {formatSize(result.size)}{result.pageCount != null ? ` · ${result.pageCount} pages` : ''}
+          </Text>
+          {exists === false && (
+            <Text style={[styles.warn, { color: colors.error }]}>
+              Warning: the output file could not be verified on disk. Open may fail — convert again if it does.
+            </Text>
+          )}
+          {exists === null && <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>Verifying file…</Text>}
+        </View>
       </View>
 
       <View style={styles.actions}>
-        <PrimaryButton title={tool === 'pdf-to-word' ? 'Open in Word' : 'Open file'} disabled={!exists || busy} onPress={openFile} />
+        <PrimaryButton
+          title={tool === 'pdf-to-word' ? 'Open in Word' : 'Open file'}
+          icon="open-outline"
+          disabled={!exists || busy}
+          onPress={openFile}
+        />
         <View style={styles.row}>
-          <TouchableOpacity onPress={shareFile} disabled={busy} style={[styles.secondary, { backgroundColor: colors.surface, borderColor: colors.outline ?? colors.surfaceVariant }]}>
+          <TouchableOpacity
+            onPress={shareFile}
+            disabled={busy}
+            style={[styles.secondary, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="share-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
             <Text style={[styles.secondaryText, { color: colors.primary }]}>Share</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={saveFile} disabled={busy} style={[styles.secondary, { backgroundColor: colors.surface, borderColor: colors.outline ?? colors.surfaceVariant }]}>
+          <TouchableOpacity
+            onPress={saveFile}
+            disabled={busy}
+            style={[styles.secondary, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="download-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
             <Text style={[styles.secondaryText, { color: colors.primary }]}>Save</Text>
           </TouchableOpacity>
         </View>
         <TouchableOpacity onPress={() => navigation.navigate('Home')} style={styles.linkBtn}>
-          <Text style={{ color: colors.primary, fontWeight: '600' }}>Convert another file</Text>
+          <Text style={{ color: colors.primary, fontWeight: '700' }}>Convert another file</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -129,17 +152,33 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center' },
-  check: { width: 84, height: 84, borderRadius: 42, alignItems: 'center', justifyContent: 'center', marginTop: 32, marginBottom: 16 },
-  checkMark: { fontSize: 44, fontWeight: '800' },
-  title: { fontSize: 24, fontWeight: '800', textAlign: 'center' },
-  sub: { fontSize: 14, marginTop: 6, textAlign: 'center' },
-  card: { width: '100%', borderRadius: 16, padding: 18, marginTop: 24 },
+  checkWrap: { marginTop: 32, marginBottom: 14 },
+  title: { fontSize: 26, fontWeight: '800', textAlign: 'center' },
+  sub: { fontSize: 14, marginTop: 6, textAlign: 'center', maxWidth: 280 },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 16,
+    marginTop: 24,
+  },
+  docBadge: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
   name: { fontSize: 16, fontWeight: '700' },
-  meta: { fontSize: 13, marginTop: 6 },
-  warn: { fontSize: 13, marginTop: 10, lineHeight: 18 },
+  meta: { fontSize: 13, marginTop: 4 },
+  warn: { fontSize: 13, marginTop: 8, lineHeight: 18 },
   actions: { width: '100%', marginTop: 'auto', paddingTop: 16 },
-  row: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  secondary: { flex: 1, borderWidth: 1, borderRadius: 14, paddingVertical: 13, alignItems: 'center' },
+  row: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  secondary: {
+    flex: 1,
+    flexDirection: 'row',
+    borderWidth: 1.5,
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   secondaryText: { fontSize: 15, fontWeight: '700' },
   linkBtn: { alignItems: 'center', padding: 14 },
 });

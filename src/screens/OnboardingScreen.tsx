@@ -2,19 +2,53 @@
 // Get Started (or Skip) persists the seen flag via useSettings() and routes to Home.
 import React, { useRef, useState } from 'react';
 import {
-  Alert, FlatList, StyleSheet, Text, TouchableOpacity, View,
+  Alert, Dimensions, FlatList, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useSettings } from '../store/AppContext';
 import PrimaryButton from '../components/PrimaryButton';
 
 type Props = { navigation: any };
 
-const PAGES = [
-  { icon: '✓', title: 'Accurate conversion', body: 'Paragraphs, tables, images, headings and layout are preserved — your Word file looks like your PDF.' },
-  { icon: '⚡', title: 'Fast processing', body: 'Convert in seconds, on-device where possible, with background processing that never blocks the app.' },
-  { icon: '▤', title: 'Easy document management', body: 'Converted files are saved automatically, with recent files, history, rename, share and delete in one place.' },
-  { icon: '🔒', title: 'Secure document handling', body: 'Your documents stay yours. No uploads without your say-so, no document content used for ads, and history you can erase anytime.' },
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+const PAGES: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  bg: string;
+  tint: string;
+  title: string;
+  body: string;
+}[] = [
+  {
+    icon: 'checkmark-circle-outline',
+    bg: '#E8F0FE',
+    tint: '#144A9C',
+    title: 'Accurate conversion',
+    body: 'Paragraphs, tables, images, headings and layout are preserved — your Word file looks like your PDF.',
+  },
+  {
+    icon: 'flash-outline',
+    bg: '#FEF3C7',
+    tint: '#D97706',
+    title: 'Fast processing',
+    body: 'Convert in seconds, on-device where possible, with background processing that never blocks the app.',
+  },
+  {
+    icon: 'folder-open-outline',
+    bg: '#FFEBEE',
+    tint: '#DB0001',
+    title: 'Easy document management',
+    body: 'Converted files are saved automatically, with recent files, history, rename, share and delete in one place.',
+  },
+  {
+    icon: 'shield-checkmark-outline',
+    bg: '#DCFCE7',
+    tint: '#16A34A',
+    title: 'Secure document handling',
+    body: 'Your documents stay yours. No uploads without your say-so, no document content used for ads, and history you can erase anytime.',
+  },
 ];
 
 export default function OnboardingScreen({ navigation }: Props) {
@@ -44,10 +78,15 @@ export default function OnboardingScreen({ navigation }: Props) {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, padding: spacing?.md ?? 16 }]}>
-      <TouchableOpacity onPress={finish} style={styles.skip} accessibilityRole="button">
-        <Text style={[styles.skipText, { color: colors.primary }]}>Skip</Text>
-      </TouchableOpacity>
+    <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
+      <View style={styles.topBar}>
+        <Text style={[styles.stepLabel, { color: colors.onSurfaceVariant }]}>
+          {index + 1} of {PAGES.length}
+        </Text>
+        <TouchableOpacity onPress={finish} style={styles.skip} accessibilityRole="button">
+          <Text style={[styles.skipText, { color: colors.onSurfaceVariant }]}>Skip</Text>
+        </TouchableOpacity>
+      </View>
 
       <FlatList
         ref={listRef}
@@ -57,13 +96,14 @@ export default function OnboardingScreen({ navigation }: Props) {
         showsHorizontalScrollIndicator={false}
         keyExtractor={(p) => p.title}
         onMomentumScrollEnd={(e) => {
-          const i = Math.round(e.nativeEvent.contentOffset.x / e.nativeEvent.layoutMeasurement.width);
+          const w = e.nativeEvent.layoutMeasurement.width || SCREEN_WIDTH;
+          const i = Math.round(e.nativeEvent.contentOffset.x / w);
           setIndex(i);
         }}
         renderItem={({ item }) => (
-          <View style={styles.page}>
-            <View style={[styles.iconCircle, { backgroundColor: colors.primaryContainer ?? colors.surfaceVariant }]}>
-              <Text style={[styles.icon, { color: colors.primary }]}>{item.icon}</Text>
+          <View style={[styles.page, { width: SCREEN_WIDTH }]}>
+            <View style={[styles.iconCircle, { backgroundColor: item.bg }]}>
+              <Ionicons name={item.icon} size={64} color={item.tint} />
             </View>
             <Text style={[styles.title, { color: colors.onBackground }]}>{item.title}</Text>
             <Text style={[styles.body, { color: colors.onSurfaceVariant }]}>{item.body}</Text>
@@ -71,39 +111,62 @@ export default function OnboardingScreen({ navigation }: Props) {
         )}
       />
 
-      <View style={styles.dots}>
-        {PAGES.map((p, i) => (
-          <TouchableOpacity
-            key={p.title}
-            onPress={() => goTo(i)}
-            accessibilityLabel={`Go to page ${i + 1}`}
-            style={[
-              styles.dot,
-              { backgroundColor: i === index ? colors.primary : colors.outline ?? colors.surfaceVariant },
-              i === index && styles.dotActive,
-            ]}
-          />
-        ))}
-      </View>
+      <View style={[styles.footer, { paddingHorizontal: spacing.lg }]}>
+        <View style={styles.dots}>
+          {PAGES.map((p, i) => (
+            <TouchableOpacity
+              key={p.title}
+              onPress={() => goTo(i)}
+              accessibilityLabel={`Go to page ${i + 1}`}
+              style={[
+                styles.dot,
+                { backgroundColor: i === index ? colors.primary : colors.outline },
+                i === index && styles.dotActive,
+              ]}
+            />
+          ))}
+        </View>
 
-      <PrimaryButton
-        title={last ? 'Get Started' : 'Next'}
-        onPress={() => (last ? finish() : goTo(index + 1))}
-      />
-    </View>
+        <PrimaryButton
+          title={last ? 'Get Started' : 'Next'}
+          icon={last ? 'arrow-forward' : undefined}
+          onPress={() => (last ? finish() : goTo(index + 1))}
+        />
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  skip: { alignSelf: 'flex-end', padding: 8 },
-  skipText: { fontSize: 16, fontWeight: '600' },
-  page: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, width: 340 },
-  iconCircle: { width: 120, height: 120, borderRadius: 60, alignItems: 'center', justifyContent: 'center', marginBottom: 28 },
-  icon: { fontSize: 52 },
-  title: { fontSize: 24, fontWeight: '700', textAlign: 'center', marginBottom: 12 },
-  body: { fontSize: 16, lineHeight: 24, textAlign: 'center' },
-  dots: { flexDirection: 'row', justifyContent: 'center', marginBottom: 20, gap: 8 },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+  },
+  stepLabel: { fontSize: 13, fontWeight: '600' },
+  skip: { paddingVertical: 8, paddingHorizontal: 12 },
+  skipText: { fontSize: 15, fontWeight: '600' },
+  page: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  iconCircle: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 32,
+  },
+  title: { fontSize: 26, fontWeight: '800', textAlign: 'center', marginBottom: 14 },
+  body: { fontSize: 16, lineHeight: 24, textAlign: 'center', maxWidth: 320 },
+  footer: { paddingBottom: 24 },
+  dots: { flexDirection: 'row', justifyContent: 'center', marginBottom: 24, gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  dotActive: { width: 24 },
+  dotActive: { width: 28 },
 });

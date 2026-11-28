@@ -17,29 +17,32 @@ export interface FileRowProps {
   onRemove?: () => void;
 }
 
-function iconForFile(file: PickedFile): React.ComponentProps<typeof Ionicons>['name'] {
+function fileVisual(file: PickedFile): {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  isPdf: boolean;
+} {
   const mime = file.mimeType ?? '';
   const name = file.name.toLowerCase();
   if (mime.includes('pdf') || name.endsWith('.pdf')) {
-    return 'document-text';
+    return { icon: 'document-text', isPdf: true };
   }
   if (mime.startsWith('image/') || /\.(jpe?g|png)$/.test(name)) {
-    return 'image';
+    return { icon: 'image', isPdf: false };
   }
   if (mime.includes('word') || name.endsWith('.docx') || name.endsWith('.doc')) {
-    return 'document';
+    return { icon: 'document', isPdf: false };
   }
   if (mime.includes('excel') || name.endsWith('.xlsx') || name.endsWith('.xls')) {
-    return 'grid';
+    return { icon: 'grid', isPdf: false };
   }
   if (
     mime.includes('presentation') ||
     name.endsWith('.pptx') ||
     name.endsWith('.ppt')
   ) {
-    return 'easel';
+    return { icon: 'easel', isPdf: false };
   }
-  return 'document-attach';
+  return { icon: 'document-attach', isPdf: false };
 }
 
 /**
@@ -60,6 +63,9 @@ export default function FileRow({
   const effectivePress = onPress ?? onOpen;
   const effectiveRemove = onRemove ?? onDelete;
   const { colors, radius, spacing, typography, shadows } = useTheme();
+  const { icon, isPdf } = fileVisual(file);
+  const badgeBg = isPdf ? colors.secondaryContainer : colors.primaryContainer;
+  const badgeColor = isPdf ? colors.secondary : colors.primary;
 
   const metaParts = [formatFileSize(file.size)];
   if (typeof file.pageCount === 'number') {
@@ -77,6 +83,7 @@ export default function FileRow({
         styles.row,
         {
           backgroundColor: colors.surface,
+          borderColor: colors.border,
           borderRadius: radius.md,
           padding: spacing.md,
         },
@@ -86,15 +93,11 @@ export default function FileRow({
         style={[
           styles.iconCircle,
           {
-            backgroundColor: colors.primaryContainer,
-            borderRadius: radius.md,
+            backgroundColor: badgeBg,
+            borderRadius: radius.sm,
           },
         ]}>
-        <Ionicons
-          name={iconForFile(file)}
-          size={22}
-          color={colors.onPrimaryContainer}
-        />
+        <Ionicons name={icon} size={22} color={badgeColor} />
       </View>
       <View style={styles.texts}>
         <Text
@@ -105,20 +108,30 @@ export default function FileRow({
         <Text
           style={[
             typography.caption,
-            { color: colors.textSecondary, marginTop: spacing.xs },
+            { color: colors.textSecondary, marginTop: 2 },
           ]}
           numberOfLines={1}>
           {subtitle ?? metaParts.join('  •  ')}
         </Text>
       </View>
       {onShare ? (
-        <Pressable onPress={onShare} accessibilityRole="button" accessibilityLabel={`Share ${file.name}`} hitSlop={8} style={styles.removeButton}>
-          <Ionicons name="share-outline" size={22} color={colors.textSecondary} />
+        <Pressable
+          onPress={onShare}
+          accessibilityRole="button"
+          accessibilityLabel={`Share ${file.name}`}
+          hitSlop={8}
+          style={[styles.actionBtn, { backgroundColor: colors.surfaceVariant }]}>
+          <Ionicons name="share-outline" size={18} color={colors.textSecondary} />
         </Pressable>
       ) : null}
       {onRename ? (
-        <Pressable onPress={onRename} accessibilityRole="button" accessibilityLabel={`Rename ${file.name}`} hitSlop={8} style={styles.removeButton}>
-          <Ionicons name="pencil" size={20} color={colors.textSecondary} />
+        <Pressable
+          onPress={onRename}
+          accessibilityRole="button"
+          accessibilityLabel={`Rename ${file.name}`}
+          hitSlop={8}
+          style={[styles.actionBtn, { backgroundColor: colors.surfaceVariant }]}>
+          <Ionicons name="pencil" size={16} color={colors.textSecondary} />
         </Pressable>
       ) : null}
       {effectiveRemove ? (
@@ -127,8 +140,8 @@ export default function FileRow({
           accessibilityRole="button"
           accessibilityLabel={`Remove ${file.name}`}
           hitSlop={8}
-          style={styles.removeButton}>
-          <Ionicons name="close-circle" size={24} color={colors.textSecondary} />
+          style={[styles.actionBtn, { backgroundColor: colors.errorContainer }]}>
+          <Ionicons name="close" size={18} color={colors.error} />
         </Pressable>
       ) : null}
     </View>
@@ -142,25 +155,33 @@ export default function FileRow({
     <Pressable
       onPress={effectivePress}
       accessibilityRole="button"
-      accessibilityLabel={file.name}>
+      accessibilityLabel={file.name}
+      style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
       {content}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  actionBtn: {
+    alignItems: 'center',
+    borderRadius: 10,
+    height: 34,
+    justifyContent: 'center',
+    marginLeft: 8,
+    width: 34,
+  },
   iconCircle: {
     alignItems: 'center',
-    height: 44,
+    height: 46,
     justifyContent: 'center',
-    width: 44,
-  },
-  removeButton: {
-    marginLeft: 8,
+    width: 46,
   },
   row: {
     alignItems: 'center',
+    borderWidth: 1,
     flexDirection: 'row',
+    marginBottom: 8,
   },
   texts: {
     flex: 1,

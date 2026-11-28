@@ -42,6 +42,7 @@ export default function ToolCard({
       : isDark
         ? colors.onPrimaryContainer
         : colors.primary;
+  const accentStrip = accent === 'pdf' ? colors.secondary : colors.primary;
 
   return (
     <Pressable
@@ -55,9 +56,12 @@ export default function ToolCard({
         styles.card,
         {
           backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderTopColor: accentStrip,
           borderRadius: radius.lg,
           padding: spacing.md,
-          opacity: disabled ? 0.55 : pressed ? 0.92 : 1,
+          opacity: disabled ? 0.5 : pressed ? 0.94 : 1,
+          transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
         },
         shadows.small,
       ]}>
@@ -67,7 +71,7 @@ export default function ToolCard({
             styles.iconCircle,
             {
               backgroundColor: circleBg,
-              borderRadius: radius.full,
+              borderRadius: radius.md,
             },
           ]}>
           <Ionicons
@@ -95,10 +99,17 @@ export default function ToolCard({
               {badge}
             </Text>
           </View>
-        ) : null}
+        ) : (
+          <Ionicons
+            name="arrow-forward"
+            size={16}
+            color={colors.textSecondary}
+            style={styles.arrow}
+          />
+        )}
       </View>
       <Text
-        style={[typography.label, { color: colors.text, marginTop: spacing.sm }]}
+        style={[typography.label, { color: colors.text, marginTop: spacing.md }]}
         numberOfLines={2}>
         {title}
       </Text>
@@ -117,10 +128,16 @@ export default function ToolCard({
 }
 
 const styles = StyleSheet.create({
+  arrow: {
+    marginTop: 4,
+    opacity: 0.55,
+  },
   badge: {
     alignSelf: 'flex-start',
   },
   card: {
+    borderTopWidth: 3,
+    borderWidth: 1,
     flex: 1,
   },
   iconCircle: {
@@ -130,6 +147,7 @@ const styles = StyleSheet.create({
     width: 48,
   },
   topRow: {
+    alignItems: 'flex-start',
     flexDirection: 'row',
     justifyContent: 'space-between',
   },

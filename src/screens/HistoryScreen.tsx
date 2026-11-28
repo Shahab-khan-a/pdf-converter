@@ -4,6 +4,7 @@
 // asks for confirmation first.
 import React, { useState } from 'react';
 import { Alert, FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useHistory } from '../store/AppContext';
 import EmptyState from '../components/EmptyState';
@@ -99,12 +100,24 @@ export default function HistoryScreen({ navigation }: Props) {
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.onBackground }]}>Conversion history</Text>
         {history.length > 0 && (
-          <TouchableOpacity onPress={clearAll}><Text style={{ color: colors.error ?? colors.primary, fontWeight: '600' }}>Clear all</Text></TouchableOpacity>
+          <TouchableOpacity
+            onPress={clearAll}
+            style={[styles.clearBtn, { backgroundColor: colors.errorContainer }]}
+            accessibilityLabel="Clear all history">
+            <Ionicons name="trash-outline" size={16} color={colors.error} />
+            <Text style={{ color: colors.error, fontWeight: '700', fontSize: 13 }}>Clear all</Text>
+          </TouchableOpacity>
         )}
       </View>
 
       {history.length === 0 ? (
-        <EmptyState title="No history yet" message="Converted files will show up here with their date, type and size." actionLabel="Convert a PDF" onActionPress={() => navigation.navigate('FilePicker', { tool: 'pdf-to-word' })} />
+        <EmptyState
+          icon="time-outline"
+          title="No history yet"
+          message="Converted files will show up here with their date, type and size."
+          actionLabel="Convert a PDF"
+          onActionPress={() => navigation.navigate('FilePicker', { tool: 'pdf-to-word' })}
+        />
       ) : (
         <FlatList
           data={history}
@@ -132,11 +145,15 @@ export default function HistoryScreen({ navigation }: Props) {
               autoFocus
               placeholder="File name"
               placeholderTextColor={colors.onSurfaceVariant}
-              style={[styles.input, { backgroundColor: colors.background, color: colors.onSurface, borderColor: colors.outline ?? colors.surfaceVariant }]}
+              style={[styles.input, { backgroundColor: colors.background, color: colors.onSurface, borderColor: colors.border }]}
             />
             <View style={styles.modalBtns}>
-              <TouchableOpacity onPress={() => setRenameTarget(null)} style={styles.modalBtn}><Text style={{ color: colors.primary, fontWeight: '600' }}>Cancel</Text></TouchableOpacity>
-              <TouchableOpacity onPress={confirmRename} style={styles.modalBtn}><Text style={{ color: colors.primary, fontWeight: '700' }}>Rename</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setRenameTarget(null)} style={styles.modalBtn}>
+                <Text style={{ color: colors.onSurfaceVariant, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={confirmRename} style={[styles.modalPrimaryBtn, { backgroundColor: colors.primary }]}>
+                <Text style={{ color: colors.onPrimary, fontWeight: '700' }}>Rename</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -147,12 +164,14 @@ export default function HistoryScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   title: { fontSize: 24, fontWeight: '800' },
-  modalWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  modal: { width: '100%', borderRadius: 18, padding: 20 },
-  modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12 },
-  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
-  modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16 },
-  modalBtn: { padding: 10, marginLeft: 8 },
+  clearBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+  modalWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  modal: { width: '100%', borderRadius: 22, padding: 22 },
+  modalTitle: { fontSize: 19, fontWeight: '800', marginBottom: 14, textAlign: 'center' },
+  input: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
+  modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 18, gap: 10 },
+  modalBtn: { paddingHorizontal: 14, paddingVertical: 10 },
+  modalPrimaryBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999 },
 });

@@ -3,7 +3,8 @@
 // to ConversionSettings. Picker cancel is a non-error; permission / picker
 // failures are shown in plain language.
 import React, { useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
 import EmptyState from '../components/EmptyState';
@@ -35,7 +36,7 @@ export function formatSize(bytes?: number | null): string {
 }
 
 export default function FilePickerScreen({ navigation, route }: Props) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, shadows } = useTheme();
   const tool: ToolId = route?.params?.tool ?? 'pdf-to-word';
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -63,9 +64,8 @@ export default function FilePickerScreen({ navigation, route }: Props) {
       } else {
         throw new Error('No file picker is available in this build.');
       }
-      if (!picked || (Array.isArray(picked) && picked.length === 0)) return; // user cancelled
+      if (!picked || (Array.isArray(picked) && picked.length === 0)) return;
       const list = Array.isArray(picked) ? picked : [picked];
-      // Enrich with page count where the service offers it; never blocks picking.
       const enriched = await Promise.all(
         list.map(async (f: any) => {
           if (f.pageCount != null) return f;
@@ -95,62 +95,100 @@ export default function FilePickerScreen({ navigation, route }: Props) {
     <View style={[styles.root, { backgroundColor: colors.background, padding: spacing?.md ?? 16 }]}>
       <Text style={[styles.title, { color: colors.onBackground }]}>{label}</Text>
       <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
-        {multi ? 'Select one or more files. Tap a file to remove it.' : 'Select a file to convert.'}
+        {multi ? 'Select one or more files. Tap × to remove a file.' : 'Select a file to convert.'}
       </Text>
 
       <TouchableOpacity
         onPress={pick}
         disabled={picking}
-        style={[styles.pickBox, { backgroundColor: colors.surface, borderColor: colors.outline ?? colors.surfaceVariant }]}
-        accessibilityRole="button"
-      >
-        <Text style={[styles.pickIcon, { color: colors.primary }]}>+</Text>
-        <Text style={[styles.pickText, { color: colors.primary }]}>{picking ? 'Opening picker…' : 'Browse files'}</Text>
+        activeOpacity={0.85}
+        style={[
+          styles.pickBox,
+          { backgroundColor: colors.surface, borderColor: colors.primary },
+          shadows.small,
+        ]}
+        accessibilityRole="button">
+        <View style={[styles.pickCircle, { backgroundColor: colors.primaryContainer }]}>
+          <Ionicons name="cloud-upload-outline" size={30} color={colors.primary} />
+        </View>
+        <Text style={[styles.pickText, { color: colors.primary }]}>
+          {picking ? 'Opening picker…' : 'Browse files'}
+        </Text>
         <Text style={[styles.pickHint, { color: colors.onSurfaceVariant }]}>
-          {PDF_TOOLS.has(tool as string) ? 'PDF files' : tool === 'word-to-pdf' ? 'Word (.docx) files' : tool === 'pptx-to-pdf' ? 'PowerPoint (.pptx) files' : 'Image files (JPG / PNG)'}
+          {PDF_TOOLS.has(tool as string)
+            ? 'Supports PDF documents'
+            : tool === 'word-to-pdf'
+              ? 'Supports Word (.docx) documents'
+              : tool === 'pptx-to-pdf'
+                ? 'Supports PowerPoint (.pptx) files'
+                : 'Supports JPG and PNG images'}
         </Text>
       </TouchableOpacity>
 
       {error && (
-        <View style={[styles.errorBox, { backgroundColor: colors.errorContainer ?? colors.surface }]}>
-          <Text style={[styles.errorText, { color: colors.error ?? colors.onSurface }]}>{error}</Text>
-          <TouchableOpacity onPress={pick}><Text style={{ color: colors.primary, fontWeight: '600', marginTop: 6 }}>Try again</Text></TouchableOpacity>
+        <View style={[styles.errorBox, { backgroundColor: colors.errorContainer, borderColor: colors.error }]}>
+          <Ionicons name="alert-circle" size={20} color={colors.error} style={{ marginRight: 10 }} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+            <TouchableOpacity onPress={pick}>
+              <Text style={{ color: colors.primary, fontWeight: '700', marginTop: 6 }}>Try again</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
       {files.length === 0 ? (
-        <EmptyState title="No file selected yet" message="Browse and pick a file to see its name, size and page count here." actionLabel="Browse files" onActionPress={pick} />
+        <EmptyState
+          title="No file selected yet"
+          message="Browse and pick a file to see its name, size and page count here."
+          actionLabel="Browse files"
+          onActionPress={pick}
+        />
       ) : (
         <FlatList
           data={files}
           keyExtractor={(f: any, i) => String(f.uri ?? f.name ?? i)}
-          renderItem={({ item, index }: any) => (
-            <View style={[styles.row, { backgroundColor: colors.surface }]}>
-              <View style={[styles.fileIcon, { backgroundColor: colors.primaryContainer ?? colors.surfaceVariant }]}>
-                <Text style={{ color: colors.primary, fontWeight: '800' }}>{(item.name ?? '?').slice(-3).toUpperCase()}</Text>
+          renderItem={({ item, index }: any) => {
+            const ext = (item.name ?? '?').split('.').pop()?.toUpperCase() ?? 'FILE';
+            const isPdf = ext === 'PDF';
+            return (
+              <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+                <View style={[styles.fileIcon, { backgroundColor: isPdf ? colors.secondaryContainer : colors.primaryContainer }]}>
+                  <Text style={{ color: isPdf ? colors.secondary : colors.primary, fontWeight: '800', fontSize: 12 }}>
+                    {ext.slice(0, 4)}
+                  </Text>
+                </View>
+                <View style={styles.rowText}>
+                  <Text style={[styles.fileName, { color: colors.onSurface }]} numberOfLines={1}>
+                    {item.name ?? item.uri?.split('/').pop()}
+                  </Text>
+                  <Text style={[styles.fileMeta, { color: colors.onSurfaceVariant }]}>
+                    {formatSize(item.size)}
+                    {item.pageCount != null ? ` · ${item.pageCount} page${item.pageCount === 1 ? '' : 's'}` : ''}
+                    {multi ? ` · #${index + 1}` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => removeFile(item.uri)}
+                  style={[styles.removeBtn, { backgroundColor: colors.errorContainer }]}
+                  accessibilityLabel={`Remove ${item.name}`}>
+                  <Ionicons name="close" size={18} color={colors.error} />
+                </TouchableOpacity>
               </View>
-              <View style={styles.rowText}>
-                <Text style={[styles.fileName, { color: colors.onSurface }]} numberOfLines={1}>{item.name ?? item.uri?.split('/').pop()}</Text>
-                <Text style={[styles.fileMeta, { color: colors.onSurfaceVariant }]}>
-                  {formatSize(item.size)}{item.pageCount != null ? ` · ${item.pageCount} page${item.pageCount === 1 ? '' : 's'}` : ''}{multi ? ` · #${index + 1}` : ''}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => removeFile(item.uri)} accessibilityLabel={`Remove ${item.name}`}>
-                <Text style={[styles.remove, { color: colors.error ?? colors.primary }]}>✕</Text>
-              </TouchableOpacity>
-            </View>
-          )}
+            );
+          }}
         />
       )}
 
       <View style={styles.bottom}>
         <PrimaryButton
           title="Continue"
+          icon="arrow-forward"
           disabled={files.length === 0}
           onPress={() => navigation.navigate('ConversionSettings', { tool, files })}
         />
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.cancel}>
-          <Text style={{ color: colors.primary, fontWeight: '600' }}>Back</Text>
+          <Text style={{ color: colors.onSurfaceVariant, fontWeight: '600' }}>Back</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -159,20 +197,48 @@ export default function FilePickerScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  title: { fontSize: 24, fontWeight: '800' },
+  title: { fontSize: 26, fontWeight: '800' },
   sub: { fontSize: 14, marginTop: 4, marginBottom: 16 },
-  pickBox: { borderWidth: 1, borderStyle: 'dashed', borderRadius: 16, padding: 22, alignItems: 'center', marginBottom: 16 },
-  pickIcon: { fontSize: 32, fontWeight: '300' },
-  pickText: { fontSize: 16, fontWeight: '700', marginTop: 4 },
+  pickBox: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderRadius: 20,
+    padding: 24,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  pickCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  pickText: { fontSize: 17, fontWeight: '700' },
   pickHint: { fontSize: 13, marginTop: 4 },
-  errorBox: { borderRadius: 12, padding: 14, marginBottom: 12 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+  },
   errorText: { fontSize: 14, lineHeight: 20 },
-  row: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 12, marginBottom: 8 },
-  fileIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 10,
+  },
+  fileIcon: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   rowText: { flex: 1 },
-  fileName: { fontSize: 15, fontWeight: '600' },
+  fileName: { fontSize: 15, fontWeight: '700' },
   fileMeta: { fontSize: 13, marginTop: 2 },
-  remove: { fontSize: 18, padding: 6 },
+  removeBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   bottom: { marginTop: 'auto', paddingTop: 12 },
   cancel: { alignItems: 'center', padding: 12 },
 });

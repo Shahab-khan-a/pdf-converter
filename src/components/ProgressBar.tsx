@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 
@@ -13,7 +13,7 @@ export interface ProgressBarProps {
   showPercent?: boolean;
 }
 
-/** Determinate progress bar. No animation, no fake/indeterminate mode. */
+/** Determinate progress bar with smooth width interpolation. */
 export default function ProgressBar({
   percent,
   message,
@@ -21,9 +21,24 @@ export default function ProgressBar({
 }: ProgressBarProps): React.JSX.Element {
   const { colors, radius, spacing, typography } = useTheme();
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const anim = useRef(new Animated.Value(clamped)).current;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: clamped,
+      duration: 220,
+      useNativeDriver: false,
+    }).start();
+  }, [anim, clamped]);
+
+  const widthInterpolated = anim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
 
   return (
     <View
+      style={styles.wrapper}
       accessibilityRole="progressbar"
       accessibilityValue={{ now: clamped, min: 0, max: 100 }}
       accessibilityLabel={message ?? `Conversion ${clamped} percent complete`}>
@@ -33,15 +48,15 @@ export default function ProgressBar({
           {
             backgroundColor: colors.surfaceVariant,
             borderRadius: radius.full,
-            height: 8,
+            height: 10,
           },
         ]}>
-        <View
+        <Animated.View
           style={{
             backgroundColor: colors.primary,
             borderRadius: radius.full,
-            height: 8,
-            width: `${clamped}%`,
+            height: 10,
+            width: widthInterpolated,
           }}
         />
       </View>
@@ -56,7 +71,7 @@ export default function ProgressBar({
           <View />
         )}
         {showPercent ? (
-          <Text style={[typography.label, { color: colors.text }]}>
+          <Text style={[typography.label, { color: colors.primary }]}>
             {clamped}%
           </Text>
         ) : null}
@@ -72,6 +87,9 @@ const styles = StyleSheet.create({
   },
   track: {
     overflow: 'hidden',
+    width: '100%',
+  },
+  wrapper: {
     width: '100%',
   },
 });

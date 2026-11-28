@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import {
   Alert, Modal, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useHistory, useSettings } from '../store/AppContext';
 import * as fileManager from '../services/fileManager';
@@ -40,7 +41,7 @@ const TERMS_TEXT = `Terms and Conditions — PDF to Word: Smart Document Convert
 • The app is provided "as is" without warranty. We are not liable for lost files — keep a copy of important originals.`;
 
 export default function SettingsScreen({ navigation }: Props) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, shadows } = useTheme();
   const settingsStore: any = useSettings?.() ?? {};
   const historyStore: any = useHistory?.() ?? {};
   const settings = settingsStore.settings ?? settingsStore ?? {};
@@ -93,45 +94,69 @@ export default function SettingsScreen({ navigation }: Props) {
     ]);
   };
 
+  const sectionHeader = (label: string, icon: React.ComponentProps<typeof Ionicons>['name']) => (
+    <View style={styles.sectionHeader}>
+      <Ionicons name={icon} size={18} color={colors.primary} style={{ marginRight: 8 }} />
+      <Text style={[styles.section, { color: colors.onBackground }]}>{label}</Text>
+    </View>
+  );
+
   const row = (label: string, hint?: string, onPress?: () => void, right?: React.ReactNode) => (
-    <TouchableOpacity key={label} onPress={onPress} disabled={!onPress} style={[styles.row, { backgroundColor: colors.surface }]}>
+    <TouchableOpacity
+      key={label}
+      onPress={onPress}
+      disabled={!onPress}
+      activeOpacity={0.85}
+      style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
       <View style={{ flex: 1 }}>
         <Text style={[styles.rowLabel, { color: colors.onSurface }]}>{label}</Text>
         {hint ? <Text style={[styles.rowHint, { color: colors.onSurfaceVariant }]}>{hint}</Text> : null}
       </View>
-      {right ?? (onPress ? <Text style={{ color: colors.primary, fontSize: 18 }}>›</Text> : null)}
+      {right ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={colors.onSurfaceVariant} /> : null)}
     </TouchableOpacity>
   );
 
   const chips = (options: { id: string; label: string }[], current: string, onPick: (id: string) => void) => (
     <View style={styles.chips}>
-      {options.map((o) => (
-        <TouchableOpacity
-          key={o.id}
-          onPress={() => onPick(o.id)}
-          style={[styles.chip, { backgroundColor: current === o.id ? colors.primary : colors.surface, borderColor: colors.outline ?? colors.surfaceVariant }]}
-        >
-          <Text style={{ color: current === o.id ? colors.onPrimary : colors.onSurface, fontWeight: '600' }}>{o.label}</Text>
-        </TouchableOpacity>
-      ))}
+      {options.map((o) => {
+        const active = current === o.id;
+        return (
+          <TouchableOpacity
+            key={o.id}
+            onPress={() => onPick(o.id)}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: active ? colors.primary : colors.surface,
+                borderColor: active ? colors.primary : colors.border,
+              },
+            ]}>
+            <Text style={{ color: active ? colors.onPrimary : colors.onSurface, fontWeight: '700' }}>
+              {o.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
     </View>
   );
 
   return (
-    <ScrollView style={[styles.root, { backgroundColor: colors.background }]} contentContainerStyle={{ padding: spacing?.md ?? 16 }}>
+    <ScrollView
+      style={[styles.root, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ padding: spacing?.md ?? 16, paddingBottom: 36 }}>
       <Text style={[styles.title, { color: colors.onBackground }]}>Settings</Text>
 
-      <Text style={[styles.section, { color: colors.onBackground }]}>Language</Text>
+      {sectionHeader('Language', 'language-outline')}
       {chips(LANGUAGES, language, (id) => update({ language: id }))}
 
-      <Text style={[styles.section, { color: colors.onBackground }]}>Theme</Text>
+      {sectionHeader('Theme', 'color-palette-outline')}
       {chips(THEMES, themeMode, (id) => update({ theme: id, themeMode: id }))}
 
-      <Text style={[styles.section, { color: colors.onBackground }]}>Files</Text>
+      {sectionHeader('Files', 'folder-outline')}
       {row('Default save location', String(saveLocation), changeSaveLocation)}
       {row('Clear conversion history', 'Removes history entries on this device only', clearHistory)}
 
-      <Text style={[styles.section, { color: colors.onBackground }]}>Privacy</Text>
+      {sectionHeader('Privacy', 'shield-outline')}
       {row(
         'Cloud conversion',
         cloudOptIn
@@ -144,17 +169,28 @@ export default function SettingsScreen({ navigation }: Props) {
       {row('Terms and conditions', undefined, () => setModal('terms'))}
       {row('Premium — ad-free', isPremium ? 'Premium is active. Thank you!' : 'Remove ads and unlock higher limits', () => navigation.navigate('Premium'))}
 
-      <Text style={[styles.section, { color: colors.onBackground }]}>Support</Text>
+      {sectionHeader('Support', 'help-circle-outline')}
       {row('Help & support', 'Guides, FAQs and contact', () => Alert.alert('Help & support', 'For help, email support@pdf-to-word.app with your app version (below) and a description of the problem. Include the error code shown on the progress screen if a conversion failed.'))}
-      {row('App version', `Version ${APP_VERSION}`)}
+
+      <Text style={[styles.versionFoot, { color: colors.onSurfaceVariant }]}>
+        PDF to Word · Version {APP_VERSION}
+      </Text>
 
       <Modal visible={modal != null} animationType="slide" onRequestClose={() => setModal(null)}>
         <View style={[styles.modalRoot, { backgroundColor: colors.background }]}>
           <View style={styles.modalHead}>
-            <Text style={[styles.modalTitle, { color: colors.onBackground }]}>{modal === 'privacy' ? 'Privacy policy' : 'Terms and conditions'}</Text>
-            <TouchableOpacity onPress={() => setModal(null)}><Text style={{ color: colors.primary, fontWeight: '700', fontSize: 16 }}>Close</Text></TouchableOpacity>
+            <Text style={[styles.modalTitle, { color: colors.onBackground }]}>
+              {modal === 'privacy' ? 'Privacy policy' : 'Terms and conditions'}
+            </Text>
+            <TouchableOpacity onPress={() => setModal(null)}>
+              <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 16 }}>Close</Text>
+            </TouchableOpacity>
           </View>
-          <ScrollView><Text style={[styles.modalBody, { color: colors.onSurface }]}>{modal === 'privacy' ? PRIVACY_TEXT : TERMS_TEXT}</Text></ScrollView>
+          <ScrollView>
+            <Text style={[styles.modalBody, { color: colors.onSurface }]}>
+              {modal === 'privacy' ? PRIVACY_TEXT : TERMS_TEXT}
+            </Text>
+          </ScrollView>
         </View>
       </Modal>
     </ScrollView>
@@ -163,15 +199,24 @@ export default function SettingsScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  title: { fontSize: 24, fontWeight: '800', marginBottom: 4 },
-  section: { fontSize: 16, fontWeight: '700', marginTop: 20, marginBottom: 8 },
+  title: { fontSize: 26, fontWeight: '800', marginBottom: 4 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', marginTop: 22, marginBottom: 10 },
+  section: { fontSize: 16, fontWeight: '800' },
   chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  chip: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9 },
-  row: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 14, marginBottom: 8 },
-  rowLabel: { fontSize: 15, fontWeight: '600' },
-  rowHint: { fontSize: 13, marginTop: 2, lineHeight: 18 },
+  chip: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 9 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 15,
+    marginBottom: 10,
+  },
+  rowLabel: { fontSize: 15, fontWeight: '700' },
+  rowHint: { fontSize: 13, marginTop: 3, lineHeight: 18 },
+  versionFoot: { fontSize: 12, textAlign: 'center', marginTop: 24, fontWeight: '500' },
   modalRoot: { flex: 1, padding: 20, paddingTop: 48 },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   modalTitle: { fontSize: 20, fontWeight: '800' },
-  modalBody: { fontSize: 14, lineHeight: 22 },
+  modalBody: { fontSize: 15, lineHeight: 24 },
 });

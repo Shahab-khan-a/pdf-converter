@@ -4,7 +4,8 @@
 // AbortController. Success -> ConversionComplete (and history); failure ->
 // error code + real Retry + Back. Never reports success for an invalid output.
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useHistory } from '../store/AppContext';
 import PrimaryButton from '../components/PrimaryButton';
@@ -20,13 +21,13 @@ type Props = { navigation: any; route: any };
 type RunResult = { uri: string; name: string; size?: number; pageCount?: number };
 
 export default function ConversionProgressScreen({ navigation, route }: Props) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, shadows } = useTheme();
   const historyStore: any = useHistory?.() ?? {};
   const tool: ToolId = route?.params?.tool ?? 'pdf-to-word';
   const files: PickedFile[] = route?.params?.files ?? [];
   const settings: ConversionSettings = route?.params?.settings ?? ({} as ConversionSettings);
 
-  const [progress, setProgress] = useState<number | null>(null); // null = no real value yet
+  const [progress, setProgress] = useState<number | null>(null);
   const [phase, setPhase] = useState('Preparing…');
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [running, setRunning] = useState(false);
@@ -34,8 +35,30 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
   const abortRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
   const attemptRef = useRef(0);
+  const spin = useRef(new Animated.Value(0)).current;
 
-  // Engines report 0-100 (pages actually processed). ProgressBar also uses 0-100.
+  useEffect(() => {
+    if (!running) {
+      spin.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [running, spin]);
+
+  const spinDeg = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
   const onProgress = (p: number, label?: string) => {
     if (typeof p === 'number' && Number.isFinite(p)) setProgress(Math.max(0, Math.min(100, p)));
     if (label) setPhase(label);
@@ -54,7 +77,7 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
 
       const lang = ((settings as any).language ?? (settings as any).ocrLanguage ?? 'en') as 'en' | 'ur' | 'ar';
       const outName = settings.outputName ?? input.name;
-      const isPremium = false; // wired from Settings in a later pass; free limit (100 MB) applies
+      const isPremium = false;
       const cloudConsent = false;
       let outputs: RunResult[] | null = null;
       if (t === 'pdf-to-word') {
@@ -114,12 +137,11 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
       if (!outputs || outputs.length === 0) throw Object.assign(new Error('The converter finished but produced no output file.'), { code: 'NO_OUTPUT' });
       result = outputs[0] as RunResult;
       (result as any)._extraOutputs = outputs.slice(1);
-      if (attempt !== attemptRef.current) return; // superseded by retry/cancel
+      if (attempt !== attemptRef.current) return;
       if (!result || typeof (result as any).uri !== 'string' || !(result as any).uri) {
         throw Object.assign(new Error('The converter finished but produced no output file.'), { code: 'NO_OUTPUT' });
       }
       const allOutputs: RunResult[] = [result, ...(((result as any)._extraOutputs ?? []) as RunResult[])];
-      // Validate the output before claiming success (fileManager / FileSystem).
       try {
         const FileSystem = require('expo-file-system');
         const info = await FileSystem.getInfoAsync((result as any).uri);
@@ -128,8 +150,7 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         }
         (result as any).size = (result as any).size ?? info.size;
       } catch (e: any) {
-        if (e?.code === 'INVALID_OUTPUT') throw e; // keep the validation failure
-        // getInfoAsync unavailable: fall back to the engine's own result.
+        if (e?.code === 'INVALID_OUTPUT') throw e;
       }
       setRunning(false);
       let historyItem: any = null;
@@ -146,7 +167,7 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
     } catch (e: any) {
       if (attempt !== attemptRef.current) return;
       setRunning(false);
-      if (e?.name === 'AbortError' || signalAborted(abortRef.current) || /abort|cancel/i.test(String(e?.message ?? '')) && cancelled) {
+      if (e?.name === 'AbortError' || signalAborted(abortRef.current) || (/abort|cancel/i.test(String(e?.message ?? '')) && cancelled)) {
         setCancelled(true);
         setPhase('Conversion cancelled.');
         return;
@@ -177,50 +198,66 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background, padding: spacing?.md ?? 16 }]}>
-      <Text style={[styles.title, { color: colors.onBackground }]}>{error ? 'Conversion failed' : cancelled ? 'Cancelled' : 'Converting…'}</Text>
+      <Text style={[styles.title, { color: colors.onBackground }]}>
+        {error ? 'Conversion failed' : cancelled ? 'Cancelled' : 'Converting…'}
+      </Text>
       <Text style={[styles.file, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{fileName}</Text>
 
       {!error && !cancelled && (
-        <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          {progress == null ? (
-            <ActivityIndicator size="large" color={colors.primary} />
-          ) : (
-            <ProgressBar percent={progress ?? 0} />
-          )}
-          <Text style={[styles.phase, { color: colors.onSurface }]}>
-            {progress != null ? `${Math.round(progress)}% — ` : ''}{phase}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+          <Animated.View style={[styles.statusCircle, { backgroundColor: colors.primaryContainer, transform: [{ rotate: spinDeg }] }]}>
+            <Ionicons name="sync-outline" size={36} color={colors.primary} />
+          </Animated.View>
+          {progress != null ? (
+            <>
+              <Text style={[styles.bigPercent, { color: colors.primary }]}>{Math.round(progress)}%</Text>
+              <ProgressBar percent={progress} showPercent={false} />
+            </>
+          ) : null}
+          <Text style={[styles.phase, { color: colors.onSurface }]}>{phase}</Text>
+          <Text style={[styles.note, { color: colors.onSurfaceVariant }]}>
+            Progress shown is reported by the converter. Keep the app open until it finishes.
           </Text>
-          <Text style={[styles.note, { color: colors.onSurfaceVariant }]}>Progress shown is reported by the converter. Keep the app open until it finishes.</Text>
         </View>
       )}
 
       {error && (
-        <View style={[styles.card, { backgroundColor: colors.errorContainer ?? colors.surface }]}>
-          <Text style={[styles.errCode, { color: colors.error ?? colors.onSurface }]}>Error: {error.code}</Text>
+        <View style={[styles.card, { backgroundColor: colors.errorContainer, borderColor: colors.error }]}>
+          <Ionicons name="alert-circle" size={44} color={colors.error} style={{ marginBottom: 10 }} />
+          <Text style={[styles.errCode, { color: colors.error }]}>Error: {error.code}</Text>
           <Text style={[styles.errMsg, { color: colors.onSurface }]}>{error.message}</Text>
-          <Text style={[styles.note, { color: colors.onSurfaceVariant }]}>Your original file was not changed. Check the file and try again — scanned or password-protected PDFs may need OCR or unlocking first.</Text>
+          <Text style={[styles.note, { color: colors.onSurfaceVariant }]}>
+            Your original file was not changed. Check the file and try again — scanned or password-protected PDFs may need OCR or unlocking first.
+          </Text>
         </View>
       )}
 
       {cancelled && !error && (
-        <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <Text style={[styles.errMsg, { color: colors.onSurface }]}>Conversion was cancelled. No output file was created.</Text>
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+          <Ionicons name="close-circle-outline" size={44} color={colors.onSurfaceVariant} style={{ marginBottom: 10 }} />
+          <Text style={[styles.phase, { color: colors.onSurface, marginTop: 0 }]}>
+            Conversion was cancelled. No output file was created.
+          </Text>
         </View>
       )}
 
       <View style={styles.bottom}>
         {error ? (
           <>
-            <PrimaryButton title="Retry conversion" onPress={run} />
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.linkBtn}><Text style={{ color: colors.primary, fontWeight: '600' }}>Back to settings</Text></TouchableOpacity>
+            <PrimaryButton title="Retry conversion" icon="refresh" onPress={run} />
+            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.linkBtn}>
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>Back to settings</Text>
+            </TouchableOpacity>
           </>
         ) : cancelled ? (
           <>
-            <PrimaryButton title="Try again" onPress={run} />
-            <TouchableOpacity onPress={() => navigation.navigate('Home')} style={styles.linkBtn}><Text style={{ color: colors.primary, fontWeight: '600' }}>Back to Home</Text></TouchableOpacity>
+            <PrimaryButton title="Try again" icon="refresh" onPress={run} />
+            <TouchableOpacity onPress={() => navigation.navigate('Home')} style={styles.linkBtn}>
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>Back to Home</Text>
+            </TouchableOpacity>
           </>
         ) : (
-          <PrimaryButton title="Cancel" disabled={!running} onPress={cancel} />
+          <PrimaryButton title="Cancel" variant="outline" disabled={!running} onPress={cancel} />
         )}
       </View>
     </View>
@@ -229,13 +266,15 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  title: { fontSize: 24, fontWeight: '800' },
-  file: { fontSize: 14, marginTop: 4, marginBottom: 20 },
-  card: { borderRadius: 16, padding: 20, alignItems: 'center' },
-  phase: { fontSize: 15, fontWeight: '600', marginTop: 16, textAlign: 'center' },
-  note: { fontSize: 13, marginTop: 10, textAlign: 'center', lineHeight: 18 },
-  errCode: { fontSize: 14, fontWeight: '700', alignSelf: 'flex-start' },
-  errMsg: { fontSize: 15, marginTop: 8, lineHeight: 21, alignSelf: 'flex-start' },
+  title: { fontSize: 26, fontWeight: '800' },
+  file: { fontSize: 14, marginTop: 4, marginBottom: 24 },
+  card: { borderWidth: 1, borderRadius: 20, padding: 24, alignItems: 'center' },
+  statusCircle: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  bigPercent: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
+  phase: { fontSize: 15, fontWeight: '600', marginTop: 14, textAlign: 'center' },
+  note: { fontSize: 13, marginTop: 10, textAlign: 'center', lineHeight: 19 },
+  errCode: { fontSize: 14, fontWeight: '800' },
+  errMsg: { fontSize: 15, marginTop: 8, lineHeight: 21, textAlign: 'center' },
   bottom: { marginTop: 'auto', paddingTop: 12 },
-  linkBtn: { alignItems: 'center', padding: 12 },
+  linkBtn: { alignItems: 'center', padding: 14 },
 });

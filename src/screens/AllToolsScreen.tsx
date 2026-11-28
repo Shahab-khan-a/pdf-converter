@@ -11,9 +11,10 @@ type Props = { navigation: any };
 
 type Tool = { id: ToolId; title: string; subtitle: string; icon: string; accent: 'word' | 'pdf' };
 
-const GROUPS: { heading: string; tools: Tool[] }[] = [
+const GROUPS: { heading: string; accentType: 'word' | 'pdf' | 'ocr'; tools: Tool[] }[] = [
   {
     heading: 'Conversion',
+    accentType: 'word',
     tools: [
       { id: 'pdf-to-word', title: 'PDF to Word', subtitle: 'PDF → editable DOCX', icon: 'document-text-outline', accent: 'word' },
       { id: 'word-to-pdf', title: 'Word to PDF', subtitle: 'DOCX → PDF', icon: 'swap-horizontal-outline', accent: 'pdf' },
@@ -29,6 +30,7 @@ const GROUPS: { heading: string; tools: Tool[] }[] = [
   },
   {
     heading: 'Advanced PDF',
+    accentType: 'pdf',
     tools: [
       { id: 'merge-pdf', title: 'Merge PDF', subtitle: 'Combine PDFs into one', icon: 'git-merge-outline', accent: 'pdf' },
       { id: 'split-pdf', title: 'Split PDF', subtitle: 'Split by page ranges', icon: 'cut-outline', accent: 'pdf' },
@@ -44,6 +46,7 @@ const GROUPS: { heading: string; tools: Tool[] }[] = [
   },
   {
     heading: 'OCR',
+    accentType: 'ocr',
     tools: [
       { id: 'ocr-scanner', title: 'OCR Scanner', subtitle: 'Scan → editable Word', icon: 'scan-outline', accent: 'word' },
       { id: 'pdf-to-word', title: 'Scanned PDF to Word', subtitle: 'OCR mode, English / Urdu / Arabic', icon: 'document-text-outline', accent: 'word' },
@@ -55,36 +58,56 @@ const GROUPS: { heading: string; tools: Tool[] }[] = [
 export default function AllToolsScreen({ navigation }: Props) {
   const { colors, spacing } = useTheme();
   return (
-    <ScrollView style={[styles.root, { backgroundColor: colors.background }]} contentContainerStyle={{ padding: spacing?.md ?? 16 }}>
+    <ScrollView
+      style={[styles.root, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ padding: spacing?.md ?? 16, paddingBottom: 36 }}>
       <Text style={[styles.title, { color: colors.onBackground }]}>All tools</Text>
-      <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>20 tools — conversion, PDF editing and OCR.</Text>
-      {GROUPS.map((g) => (
-        <View key={g.heading}>
-          <Text style={[styles.heading, { color: colors.onBackground }]}>{g.heading}</Text>
-          <View style={styles.grid}>
-            {g.tools.map((t) => (
-              <View key={`${g.heading}-${t.id}-${t.title}`} style={styles.cell}>
-                <ToolCard
-                  title={t.title}
-                  subtitle={t.subtitle}
-                  icon={t.icon}
-                  accent={t.accent}
-                  onPress={() => navigation.navigate('FilePicker', { tool: t.id })}
-                />
-              </View>
-            ))}
+      <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
+        20 tools — conversion, PDF editing and OCR.
+      </Text>
+      {GROUPS.map((g) => {
+        const barColor =
+          g.accentType === 'pdf'
+            ? colors.secondary
+            : g.accentType === 'ocr'
+              ? colors.success
+              : colors.primary;
+        return (
+          <View key={g.heading}>
+            <View style={[styles.headingRow, { borderLeftColor: barColor }]}>
+              <Text style={[styles.heading, { color: colors.onBackground }]}>{g.heading}</Text>
+            </View>
+            <View style={styles.grid}>
+              {g.tools.map((t) => (
+                <View key={`${g.heading}-${t.id}-${t.title}`} style={styles.cell}>
+                  <ToolCard
+                    title={t.title}
+                    subtitle={t.subtitle}
+                    icon={t.icon}
+                    accent={t.accent}
+                    onPress={() => navigation.navigate('FilePicker', { tool: t.id })}
+                  />
+                </View>
+              ))}
+            </View>
           </View>
-        </View>
-      ))}
+        );
+      })}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  title: { fontSize: 24, fontWeight: '800' },
+  title: { fontSize: 26, fontWeight: '800' },
   sub: { fontSize: 14, marginTop: 4 },
-  heading: { fontSize: 17, fontWeight: '700', marginTop: 20, marginBottom: 10 },
+  headingRow: {
+    borderLeftWidth: 4,
+    paddingLeft: 10,
+    marginTop: 22,
+    marginBottom: 10,
+  },
+  heading: { fontSize: 18, fontWeight: '800' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6 },
   cell: { width: '50%', padding: 6 },
 });
