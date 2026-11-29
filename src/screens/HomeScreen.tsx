@@ -5,7 +5,7 @@
 // and Recent Files shown below when conversions exist.
 import React from 'react';
 import {
-  Alert, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View,
+  Alert, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,7 +15,6 @@ import ToolCard from '../components/ToolCard';
 import FileRow from '../components/FileRow';
 import {
   AppLogoBadge,
-  HeroPdfToWordGraphic,
   RocketIllustration,
   type MockupToolKind,
 } from '../components/DocIllustration';
@@ -134,10 +133,13 @@ export default function HomeScreen({ navigation }: Props) {
           activeOpacity={0.93}
           style={[styles.hero, shadows.large]}
           accessibilityRole="button">
+          <Image
+            source={require('../../assets/ui/hero-pdf-word.jpg')}
+            style={StyleSheet.absoluteFillObject}
+            resizeMode="cover"
+          />
           <View style={styles.heroContentRow}>
-            <View style={styles.heroLeft}>
-              <HeroPdfToWordGraphic />
-            </View>
+            <View style={styles.heroSpacer} />
             <View style={styles.heroRight}>
               <Text style={styles.heroHeading}>
                 Turn PDF{'\n'}
@@ -253,64 +255,24 @@ const styles = StyleSheet.create({
   hero: {
     backgroundColor: '#0A4BC3',
     borderRadius: 24,
-    paddingVertical: 18,
-    paddingHorizontal: 14,
+    paddingVertical: 20,
+    paddingHorizontal: 18,
+    minHeight: 164,
+    justifyContent: 'center',
     marginBottom: 4,
     overflow: 'hidden',
-  },
-  heroBaseLayer: {
-    position: 'absolute',
-    right: -30,
-    top: -30,
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: '#256EFF',
-    opacity: 0.45,
-  },
-  heroGlowTop: {
-    position: 'absolute',
-    top: -40,
-    left: -30,
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: '#0C3BA8',
-    opacity: 0.5,
-  },
-  heroGlowBottom: {
-    position: 'absolute',
-    bottom: -50,
-    left: 40,
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: '#3B82F6',
-    opacity: 0.3,
-  },
-  heroSheen: {
-    position: 'absolute',
-    top: -30,
-    right: 60,
-    width: 90,
-    height: 240,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    transform: [{ rotate: '25deg' }],
   },
   heroContentRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
   },
-  heroLeft: {
+  heroSpacer: {
     flex: 1.05,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingRight: 8,
   },
   heroRight: {
     flex: 1,
     alignItems: 'flex-start',
+    paddingLeft: 8,
   },
   heroHeading: {
     color: '#FFFFFF',
