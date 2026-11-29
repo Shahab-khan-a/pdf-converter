@@ -10,10 +10,19 @@ import { Ionicons } from '@expo/vector-icons';
 export function AppLogoBadge(): React.JSX.Element {
   return (
     <View style={styles.appLogoWrap}>
-      <View style={[styles.appLogoLayer, { backgroundColor: '#1E40AF', transform: [{ rotate: '-10deg' }] }]} />
-      <View style={[styles.appLogoLayer, { backgroundColor: '#2563EB' }]}>
-        <Ionicons name="documents" size={20} color="#FFFFFF" />
-      </View>
+      <View style={[styles.sRibbonTop, { backgroundColor: '#2563EB' }]} />
+      <View style={[styles.sRibbonMid, { backgroundColor: '#60A5FA' }]} />
+      <View style={[styles.sRibbonBot, { backgroundColor: '#1D4ED8' }]} />
+    </View>
+  );
+}
+
+export function RocketIllustration(): React.JSX.Element {
+  return (
+    <View style={styles.rocketBox}>
+      <View style={styles.rocketFlameOuter} />
+      <View style={styles.rocketFlameInner} />
+      <Ionicons name="rocket" size={38} color="#1D4ED8" style={styles.rocketIcon} />
     </View>
   );
 }
@@ -147,19 +156,63 @@ export function ToolIllustration({ kind }: { kind: MockupToolKind }): React.JSX.
 
 const styles = StyleSheet.create({
   appLogoWrap: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
   },
-  appLogoLayer: {
+  sRibbonTop: {
     position: 'absolute',
-    width: 36,
-    height: 36,
-    borderRadius: 11,
+    top: 4,
+    left: 6,
+    width: 24,
+    height: 11,
+    borderRadius: 4,
+    transform: [{ skewX: '-22deg' }],
+  },
+  sRibbonMid: {
+    position: 'absolute',
+    width: 22,
+    height: 10,
+    borderRadius: 4,
+    transform: [{ skewX: '22deg' }],
+  },
+  sRibbonBot: {
+    position: 'absolute',
+    bottom: 4,
+    right: 6,
+    width: 24,
+    height: 11,
+    borderRadius: 4,
+    transform: [{ skewX: '-22deg' }],
+  },
+  rocketBox: {
+    width: 52,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  rocketIcon: {
+    transform: [{ rotate: '6deg' }],
+  },
+  rocketFlameOuter: {
+    position: 'absolute',
+    bottom: 4,
+    left: 6,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#F97316',
+  },
+  rocketFlameInner: {
+    position: 'absolute',
+    bottom: 6,
+    left: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FACC15',
   },
   heroGraphic: {
     flexDirection: 'row',
