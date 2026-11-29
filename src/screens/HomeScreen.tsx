@@ -134,11 +134,6 @@ export default function HomeScreen({ navigation }: Props) {
           activeOpacity={0.93}
           style={[styles.hero, shadows.large]}
           accessibilityRole="button">
-          <View style={styles.heroBaseLayer} />
-          <View style={styles.heroGlowTop} />
-          <View style={styles.heroGlowBottom} />
-          <View style={styles.heroSheen} />
-
           <View style={styles.heroContentRow}>
             <View style={styles.heroLeft}>
               <HeroPdfToWordGraphic />
@@ -188,7 +183,7 @@ export default function HomeScreen({ navigation }: Props) {
         </View>
 
         {/* "Works in Seconds" Speed Banner */}
-        <View style={[styles.speedBanner, { backgroundColor: isDark ? colors.primaryContainer : '#E1ECFE' }]}>
+        <View style={[styles.speedBanner, { backgroundColor: isDark ? colors.primaryContainer : '#D3E5FD' }]}>
           <View style={styles.speedCloudBack} />
           <View style={styles.speedCloudFront} />
           <View style={styles.speedBoltWrap}>
@@ -256,10 +251,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   hero: {
-    backgroundColor: '#1554E5',
+    backgroundColor: '#0A4BC3',
     borderRadius: 24,
-    paddingVertical: 20,
-    paddingHorizontal: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 14,
     marginBottom: 4,
     overflow: 'hidden',
   },
