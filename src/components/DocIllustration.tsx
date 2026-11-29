@@ -8,18 +8,48 @@ import { Image, StyleSheet, Text, View, type ImageSourcePropType } from 'react-n
 
 export type MockupToolKind =
   | 'pdf-to-word'
+  | 'word-to-pdf'
   | 'ocr-scanner'
   | 'pdf-to-excel'
   | 'pdf-to-jpg'
+  | 'pdf-to-png'
+  | 'image-to-pdf'
   | 'pdf-to-pptx'
+  | 'pptx-to-pdf'
+  | 'pdf-to-text'
+  | 'merge-pdf'
+  | 'split-pdf'
+  | 'compress-pdf'
+  | 'rotate-pdf'
+  | 'extract-pages'
+  | 'delete-pages'
+  | 'reorder-pages'
+  | 'protect-pdf'
+  | 'unlock-pdf'
+  | 'watermark-pdf'
   | 'all-tools';
 
 const TOOL_IMAGES: Record<MockupToolKind, ImageSourcePropType> = {
   'pdf-to-word': require('../../assets/ui/tool-pdf-word.jpg'),
+  'word-to-pdf': require('../../assets/ui/tool-word-pdf.jpg'),
   'ocr-scanner': require('../../assets/ui/tool-scan-ocr.jpg'),
   'pdf-to-excel': require('../../assets/ui/tool-pdf-excel.jpg'),
   'pdf-to-jpg': require('../../assets/ui/tool-pdf-jpg.jpg'),
+  'pdf-to-png': require('../../assets/ui/tool-pdf-png.jpg'),
+  'image-to-pdf': require('../../assets/ui/tool-image-pdf.jpg'),
   'pdf-to-pptx': require('../../assets/ui/tool-pdf-ppt.jpg'),
+  'pptx-to-pdf': require('../../assets/ui/tool-ppt-pdf.jpg'),
+  'pdf-to-text': require('../../assets/ui/tool-pdf-text.jpg'),
+  'merge-pdf': require('../../assets/ui/tool-merge-pdf.jpg'),
+  'split-pdf': require('../../assets/ui/tool-split-pdf.jpg'),
+  'compress-pdf': require('../../assets/ui/tool-compress-pdf.jpg'),
+  'rotate-pdf': require('../../assets/ui/tool-rotate-pdf.jpg'),
+  'extract-pages': require('../../assets/ui/tool-extract-pages.jpg'),
+  'delete-pages': require('../../assets/ui/tool-delete-pages.jpg'),
+  'reorder-pages': require('../../assets/ui/tool-reorder-pages.jpg'),
+  'protect-pdf': require('../../assets/ui/tool-protect-pdf.jpg'),
+  'unlock-pdf': require('../../assets/ui/tool-unlock-pdf.jpg'),
+  'watermark-pdf': require('../../assets/ui/tool-watermark-pdf.jpg'),
   'all-tools': require('../../assets/ui/tool-more.jpg'),
 };
 
