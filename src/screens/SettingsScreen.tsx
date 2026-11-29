@@ -14,11 +14,6 @@ import * as fileManager from '../services/fileManager';
 type Props = { navigation: any };
 
 const APP_VERSION = '1.0.0';
-const LANGUAGES = [
-  { id: 'en', label: 'English' },
-  { id: 'ur', label: 'Urdu' },
-  { id: 'ar', label: 'Arabic' },
-];
 const THEMES = [
   { id: 'light', label: 'Light' },
   { id: 'dark', label: 'Dark' },
@@ -56,7 +51,6 @@ export default function SettingsScreen({ navigation }: Props) {
     }
   };
 
-  const language = settings.language ?? 'en';
   const themeMode = settings.theme ?? settings.themeMode ?? 'system';
   const cloudOptIn = Boolean(settings.cloudConversionEnabled ?? false);
   const saveLocation = settings.saveLocation ?? 'Downloads / PDF to Word';
@@ -145,9 +139,6 @@ export default function SettingsScreen({ navigation }: Props) {
       style={[styles.root, { backgroundColor: colors.background }]}
       contentContainerStyle={{ padding: spacing?.md ?? 16, paddingBottom: 36 }}>
       <Text style={[styles.title, { color: colors.onBackground }]}>Settings</Text>
-
-      {sectionHeader('Language', 'language-outline')}
-      {chips(LANGUAGES, language, (id) => update({ language: id }))}
 
       {sectionHeader('Theme', 'color-palette-outline')}
       {chips(THEMES, themeMode, (id) => update({ theme: id, themeMode: id }))}
