@@ -112,7 +112,7 @@ export default function ToolCard({
       <View style={styles.bottomRow}>
         <View style={styles.textCol}>
           <Text
-            style={[typography.label, { color: colors.text, fontSize: 14.5 }]}
+            style={[typography.label, styles.centeredText, { color: colors.text, fontSize: 14.5 }]}
             numberOfLines={1}>
             {title}
           </Text>
@@ -120,6 +120,7 @@ export default function ToolCard({
             <Text
               style={[
                 typography.caption,
+                styles.centeredText,
                 { color: colors.textSecondary, marginTop: 2 },
               ]}
               numberOfLines={1}>
@@ -127,23 +128,12 @@ export default function ToolCard({
             </Text>
           ) : null}
         </View>
-        <View style={[styles.arrowCircle, { backgroundColor: colors.primaryContainer }]}>
-          <Ionicons name="arrow-forward" size={14} color={colors.primary} />
-        </View>
       </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  arrowCircle: {
-    alignItems: 'center',
-    borderRadius: 14,
-    height: 28,
-    justifyContent: 'center',
-    marginLeft: 8,
-    width: 28,
-  },
   badge: {
     position: 'absolute',
     right: 12,
@@ -152,8 +142,7 @@ const styles = StyleSheet.create({
   },
   bottomRow: {
     alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     marginTop: 12,
   },
   card: {
@@ -162,6 +151,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     minHeight: 118,
   },
+  centeredText: {
+    textAlign: 'center',
+  },
   iconCircle: {
     alignItems: 'center',
     height: 50,
@@ -169,7 +161,8 @@ const styles = StyleSheet.create({
     width: 50,
   },
   textCol: {
-    flex: 1,
+    alignItems: 'center',
+    width: '100%',
   },
   visualWrap: {
     alignItems: 'center',
