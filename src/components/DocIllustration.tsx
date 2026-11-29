@@ -93,10 +93,10 @@ export function WordMiniDoc({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }): Rea
 
 const styles = StyleSheet.create({
   appLogoImg: {
-    borderRadius: 10,
-    height: 40,
+    borderRadius: 12,
+    height: 44,
     marginRight: 10,
-    width: 40,
+    width: 44,
   },
   docFold: {
     backgroundColor: '#FCA5A5',
@@ -115,8 +115,8 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   heroImg: {
-    height: 122,
-    width: 186,
+    height: 132,
+    width: 196,
   },
   paperLine: {
     backgroundColor: '#93C5FD',
@@ -145,17 +145,17 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   rocketImg: {
-    height: 58,
+    height: 64,
     marginLeft: 8,
-    width: 58,
+    width: 66,
   },
   toolImg: {
-    height: 82,
-    width: 108,
+    height: 98,
+    width: 132,
   },
   toolImgWrap: {
     alignItems: 'center',
-    height: 70,
+    height: 86,
     justifyContent: 'center',
     overflow: 'hidden',
     width: '100%',

@@ -102,7 +102,7 @@ export default function ToolCard({
             ]}>
             <Ionicons
               name={icon as React.ComponentProps<typeof Ionicons>['name']}
-              size={26}
+              size={32}
               color={iconColor}
             />
           </View>
@@ -156,9 +156,9 @@ const styles = StyleSheet.create({
   },
   iconCircle: {
     alignItems: 'center',
-    height: 50,
+    height: 62,
     justifyContent: 'center',
-    width: 50,
+    width: 62,
   },
   textCol: {
     alignItems: 'center',
@@ -167,6 +167,6 @@ const styles = StyleSheet.create({
   visualWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 54,
+    minHeight: 82,
   },
 });
