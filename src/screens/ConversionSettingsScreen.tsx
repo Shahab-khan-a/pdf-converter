@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
+import { PdfMiniDoc } from '../components/DocIllustration';
 import type { ConversionMode, ConversionSettings, PickedFile, ToolId } from '../types';
 import { formatSize } from './FilePickerScreen';
 
@@ -119,8 +120,8 @@ export default function ConversionSettingsScreen({ navigation, route }: Props) {
       <Text style={[styles.title, { color: colors.onBackground }]}>Conversion settings</Text>
 
       <View style={[styles.summary, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
-        <View style={[styles.summaryIcon, { backgroundColor: colors.secondaryContainer }]}>
-          <Ionicons name="document-text" size={22} color={colors.secondary} />
+        <View style={styles.summaryDocWrap}>
+          <PdfMiniDoc size="sm" />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.summaryName, { color: colors.onSurface }]} numberOfLines={1}>{first.name ?? 'No file'}</Text>
@@ -311,7 +312,7 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 8,
   },
-  summaryIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  summaryDocWrap: { marginRight: 12, alignItems: 'center', justifyContent: 'center' },
   summaryName: { fontSize: 15, fontWeight: '700' },
   summaryMeta: { fontSize: 13, marginTop: 3 },
   section: { fontSize: 16, fontWeight: '800', marginTop: 20, marginBottom: 10 },

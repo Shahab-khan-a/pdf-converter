@@ -6,6 +6,7 @@ import { Alert, Animated, StyleSheet, Text, TouchableOpacity, View } from 'react
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
+import { PdfMiniDoc, WordMiniDoc } from '../components/DocIllustration';
 import * as fileManager from '../services/fileManager';
 import { formatSize } from './FilePickerScreen';
 
@@ -102,8 +103,8 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       </Text>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
-        <View style={[styles.docBadge, { backgroundColor: colors.primaryContainer }]}>
-          <Ionicons name="document-text" size={24} color={colors.primary} />
+        <View style={styles.docWrap}>
+          {name.toLowerCase().endsWith('.pdf') ? <PdfMiniDoc size="sm" /> : <WordMiniDoc size="sm" />}
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.name, { color: colors.onSurface }]} numberOfLines={2}>{name}</Text>
@@ -164,7 +165,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 24,
   },
-  docBadge: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
+  docWrap: { marginRight: 14, alignItems: 'center', justifyContent: 'center' },
   name: { fontSize: 16, fontWeight: '700' },
   meta: { fontSize: 13, marginTop: 4 },
   warn: { fontSize: 13, marginTop: 8, lineHeight: 18 },

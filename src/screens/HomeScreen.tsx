@@ -135,9 +135,10 @@ export default function HomeScreen({ navigation }: Props) {
           activeOpacity={0.93}
           style={[styles.hero, { backgroundColor: colors.primary }, shadows.large]}
           accessibilityRole="button">
-          {/* Subtle decorative light accents */}
+          {/* Subtle decorative glossy accents */}
           <View style={styles.heroGlowTop} />
           <View style={styles.heroGlowBottom} />
+          <View style={styles.heroSheen} />
 
           <View style={styles.heroContentRow}>
             <View style={styles.heroLeft}>
@@ -189,6 +190,7 @@ export default function HomeScreen({ navigation }: Props) {
 
         {/* "Works in Seconds" Speed Banner */}
         <View style={[styles.speedBanner, { backgroundColor: colors.primaryContainer }]}>
+          <View style={styles.speedCloud} />
           <View style={styles.speedIconWrap}>
             <Ionicons name="flash" size={22} color={colors.primary} />
           </View>
@@ -235,7 +237,10 @@ export default function HomeScreen({ navigation }: Props) {
 
         {/* Recent Files */}
         <View style={styles.sectionRow}>
-          <Text style={[styles.section, { color: colors.onBackground }]}>Recent Files</Text>
+          <View style={styles.toolsTitleRow}>
+            <Ionicons name="folder-open" size={19} color={colors.primary} style={{ marginRight: 8 }} />
+            <Text style={[styles.section, { color: colors.onBackground }]}>Recent Files</Text>
+          </View>
           <TouchableOpacity onPress={() => navigation.navigate('History')}>
             <Text style={[styles.seeAll, { color: colors.primary }]}>See all</Text>
           </TouchableOpacity>
@@ -291,6 +296,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     marginBottom: 6,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
   },
   heroGlowTop: {
     position: 'absolute',
@@ -309,6 +316,15 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 75,
     backgroundColor: 'rgba(147,197,253,0.14)',
+  },
+  heroSheen: {
+    position: 'absolute',
+    top: -30,
+    right: 60,
+    width: 90,
+    height: 240,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    transform: [{ rotate: '25deg' }],
   },
   heroContentRow: {
     flexDirection: 'row',
@@ -378,6 +394,16 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     marginTop: 14,
+    overflow: 'hidden',
+  },
+  speedCloud: {
+    position: 'absolute',
+    right: -12,
+    bottom: -18,
+    width: 110,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: 'rgba(255,255,255,0.45)',
   },
   speedIconWrap: {
     width: 38,
