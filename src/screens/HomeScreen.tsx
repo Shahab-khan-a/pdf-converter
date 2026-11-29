@@ -135,7 +135,7 @@ export default function HomeScreen({ navigation }: Props) {
           accessibilityRole="button">
           <Image
             source={require('../../assets/ui/hero-pdf-word.jpg')}
-            style={StyleSheet.absoluteFillObject}
+            style={styles.heroBg}
             resizeMode="cover"
           />
           <View style={styles.heroContentRow}>
@@ -257,10 +257,17 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     paddingVertical: 20,
     paddingHorizontal: 18,
-    minHeight: 164,
+    minHeight: 168,
     justifyContent: 'center',
     marginBottom: 4,
     overflow: 'hidden',
+  },
+  heroBg: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: '100%',
+    height: '100%',
   },
   heroContentRow: {
     flexDirection: 'row',
