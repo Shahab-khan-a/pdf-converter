@@ -8,18 +8,56 @@
  * - Validation helpers check real magic bytes; a conversion is never
  *   reported as successful on an invalid output file.
  */
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import { ConversionError } from './errors';
 
 export const OUTPUT_DIR_NAME = 'SmartConverter';
+const WEB_DIR = `webmem://${OUTPUT_DIR_NAME}/`;
+const isWeb = (): boolean => Platform.OS === 'web';
+
+/** In-memory virtual file store for Expo Web where FileSystem.documentDirectory is null. */
+const webMemoryStore = new Map<string, { bytes: Uint8Array; modifiedAt: number }>();
+
+export function listWebOutputFiles(): { uri: string; name: string; size: number; modifiedAt: number }[] {
+  const out: { uri: string; name: string; size: number; modifiedAt: number }[] = [];
+  for (const [uri, entry] of webMemoryStore.entries()) {
+    if (!uri.startsWith(WEB_DIR)) continue;
+    out.push({
+      uri,
+      name: uri.slice(WEB_DIR.length),
+      size: entry.bytes.length,
+      modifiedAt: entry.modifiedAt,
+    });
+  }
+  return out;
+}
+
+export function deleteWebOutputFile(uri: string): void {
+  webMemoryStore.delete(uri);
+}
+
+export function renameWebOutputFile(uri: string, newName: string): string {
+  const entry = webMemoryStore.get(uri);
+  if (!entry) throw new ConversionError('INVALID_INPUT', 'File not found.');
+  const dest = `${WEB_DIR}${newName}`;
+  if (webMemoryStore.has(dest)) {
+    throw new ConversionError('INVALID_INPUT', `A file named "${newName}" already exists.`);
+  }
+  webMemoryStore.delete(uri);
+  webMemoryStore.set(dest, { bytes: entry.bytes, modifiedAt: Date.now() });
+  return dest;
+}
 
 export function getOutputDir(): string {
+  if (isWeb()) return WEB_DIR;
   const base = FileSystem.documentDirectory;
   if (!base) throw new ConversionError('WRITE_FAILED', 'App document directory is not available.');
   return `${base}${OUTPUT_DIR_NAME}/`;
 }
 
 export async function ensureOutputDir(): Promise<string> {
+  if (isWeb()) return WEB_DIR;
   const dir = getOutputDir();
   const info = await FileSystem.getInfoAsync(dir);
   if (!info.exists) {
@@ -34,8 +72,27 @@ export function outputPath(fileName: string): string {
   return `${getOutputDir()}${safe}`;
 }
 
-/** Read any file (content://, file://, cache) into bytes via base64. */
+/** Read any file (content://, file://, cache, blob:, data:, webmem://) into bytes. */
 export async function readFileAsBytes(uri: string): Promise<Uint8Array> {
+  const mem = webMemoryStore.get(uri);
+  if (mem) return mem.bytes;
+
+  if (isWeb() || uri.startsWith('blob:') || uri.startsWith('data:')) {
+    try {
+      const res = await fetch(uri);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      return new Uint8Array(buf);
+    } catch (err) {
+      throw new ConversionError(
+        'INVALID_INPUT',
+        'Could not read the selected file. It may have been moved or deleted.',
+        'Pick the file again.',
+        err,
+      );
+    }
+  }
+
   let base64: string;
   try {
     base64 = await FileSystem.readAsStringAsync(uri, {
@@ -54,6 +111,18 @@ export async function readFileAsBytes(uri: string): Promise<Uint8Array> {
 
 /** File size in bytes, or null when the file cannot be stat'ed. */
 export async function getFileSize(uri: string): Promise<number | null> {
+  const mem = webMemoryStore.get(uri);
+  if (mem) return mem.bytes.length;
+
+  if (isWeb() || uri.startsWith('blob:') || uri.startsWith('data:')) {
+    try {
+      const bytes = await readFileAsBytes(uri);
+      return bytes.length;
+    } catch {
+      return null;
+    }
+  }
+
   try {
     const info = await FileSystem.getInfoAsync(uri, { size: true });
     return info.exists && typeof info.size === 'number' ? info.size : null;
@@ -82,6 +151,10 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
 
 /** Write bytes to a path (parent dir must already exist). */
 export async function writeBytes(uri: string, bytes: Uint8Array): Promise<void> {
+  if (isWeb() || uri.startsWith('webmem://')) {
+    webMemoryStore.set(uri, { bytes, modifiedAt: Date.now() });
+    return;
+  }
   try {
     await FileSystem.writeAsStringAsync(uri, uint8ArrayToBase64(bytes), {
       encoding: FileSystem.EncodingType.Base64,
@@ -97,6 +170,10 @@ export async function writeBytes(uri: string, bytes: Uint8Array): Promise<void> 
 }
 
 export async function writeBase64String(uri: string, base64: string): Promise<void> {
+  if (isWeb() || uri.startsWith('webmem://')) {
+    webMemoryStore.set(uri, { bytes: base64ToUint8Array(base64), modifiedAt: Date.now() });
+    return;
+  }
   try {
     await FileSystem.writeAsStringAsync(uri, base64, {
       encoding: FileSystem.EncodingType.Base64,
@@ -111,8 +188,34 @@ export async function writeBase64String(uri: string, base64: string): Promise<vo
   }
 }
 
+export async function writeTextString(uri: string, text: string): Promise<void> {
+  if (isWeb() || uri.startsWith('webmem://')) {
+    const bytes = new TextEncoder().encode(text);
+    webMemoryStore.set(uri, { bytes, modifiedAt: Date.now() });
+    return;
+  }
+  try {
+    await FileSystem.writeAsStringAsync(uri, text, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+  } catch (err) {
+    throw new ConversionError(
+      'WRITE_FAILED',
+      'Could not write the output file. Storage may be full.',
+      'Free up space and try again.',
+      err,
+    );
+  }
+}
+
 /** First bytes of a file, as a base64 prefix — enough to check magic bytes. */
 export async function readFileHeadBase64(uri: string): Promise<string> {
+  const mem = webMemoryStore.get(uri);
+  if (mem) return uint8ArrayToBase64(mem.bytes.subarray(0, 64));
+  if (isWeb() || uri.startsWith('blob:') || uri.startsWith('data:')) {
+    const bytes = await readFileAsBytes(uri);
+    return uint8ArrayToBase64(bytes.subarray(0, 64));
+  }
   const base64 = await FileSystem.readAsStringAsync(uri, {
     encoding: FileSystem.EncodingType.Base64,
   });
@@ -137,15 +240,15 @@ export async function validateOutputFile(
   uri: string,
   kind: 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'png' | 'jpg',
 ): Promise<number> {
-  const info = await FileSystem.getInfoAsync(uri, { size: true });
-  if (!info.exists || typeof info.size !== 'number' || info.size === 0) {
+  const size = await getFileSize(uri);
+  if (size == null || size === 0) {
     throw new ConversionError(
       'WRITE_FAILED',
       'Conversion produced an empty or missing output file.',
       'Please try the conversion again.',
     );
   }
-  if (kind === 'txt') return info.size;
+  if (kind === 'txt') return size;
   const head = base64ToUint8Array(await readFileHeadBase64(uri));
   const ok =
     kind === 'pdf'
@@ -162,7 +265,7 @@ export async function validateOutputFile(
       'Please try the conversion again.',
     );
   }
-  return info.size;
+  return size;
 }
 
 /** Unique output name inside the output dir (appends -2, -3 … when needed). */
@@ -172,8 +275,13 @@ export async function uniqueOutputName(baseName: string, ext: string): Promise<s
   let candidate = `${baseName}${cleanExt}`;
   let n = 2;
   while (true) {
-    const info = await FileSystem.getInfoAsync(`${dir}${candidate}`);
-    if (!info.exists) return candidate;
+    const full = `${dir}${candidate}`;
+    if (isWeb() || full.startsWith('webmem://')) {
+      if (!webMemoryStore.has(full)) return candidate;
+    } else {
+      const info = await FileSystem.getInfoAsync(full);
+      if (!info.exists) return candidate;
+    }
     candidate = `${baseName}-${n}${cleanExt}`;
     n += 1;
   }

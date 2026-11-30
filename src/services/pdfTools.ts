@@ -42,7 +42,9 @@ import {
   readFileAsBytes,
   uniqueOutputName,
   validateOutputFile,
+  writeBase64String,
   writeBytes,
+  writeTextString,
   xmlEscape,
 } from './pdfIo';
 import { parsePageSelection } from './pdfToWord';
@@ -473,11 +475,9 @@ export async function pdfToImages(
     // validation below (PNG vs JPEG magic) can never mismatch.
     const fileName = await uniqueOutputName(`${stem(inputName)}-page-${pageNumber}`, `.${ext}`);
     const outUri = outputPath(fileName);
-    const base64 = rendered.dataUrl.split(',')[1];
-    if (!base64) throw new ConversionError('RENDER_UNAVAILABLE', 'Page rendering produced no image data.');
-    await FileSystem.writeAsStringAsync(outUri, base64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+  const base64 = rendered.dataUrl.split(',')[1];
+  if (!base64) throw new ConversionError('RENDER_UNAVAILABLE', 'Page rendering produced no image data.');
+  await writeBase64String(outUri, base64);
     const fileSize = await validateOutputFile(outUri, ext === 'jpg' ? 'jpg' : 'png');
     outputs.push({ uri: outUri, fileName, fileSize });
   }
@@ -533,9 +533,7 @@ export async function pdfToText(
   const fileName = await uniqueOutputName(stem(inputName), '.txt');
   await ensureOutputDir();
   const outUri = outputPath(fileName);
-  await FileSystem.writeAsStringAsync(outUri, text, {
-    encoding: FileSystem.EncodingType.UTF8,
-  });
+  await writeTextString(outUri, text);
   const fileSize = await validateOutputFile(outUri, 'txt');
   return { uri: outUri, fileName, fileSize };
 }
@@ -629,9 +627,7 @@ export async function pdfToExcel(
       .join('\n');
     const fileName = await uniqueOutputName(stem(inputName), '.csv');
     const outUri = outputPath(fileName);
-    await FileSystem.writeAsStringAsync(outUri, csv, {
-      encoding: FileSystem.EncodingType.UTF8,
-    });
+  await writeTextString(outUri, csv);
     const fileSize = await validateOutputFile(outUri, 'txt');
     return { uri: outUri, fileName, fileSize };
   }

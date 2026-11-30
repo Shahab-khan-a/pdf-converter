@@ -8,6 +8,7 @@ import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
 import { PdfMiniDoc, WordMiniDoc } from '../components/DocIllustration';
 import * as fileManager from '../services/fileManager';
+import { getFileSize } from '../services/pdfIo';
 import { formatSize } from './FilePickerScreen';
 
 type Props = { navigation: any; route: any };
@@ -29,11 +30,10 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
     (async () => {
       if (!uri) { setExists(false); return; }
       try {
-        const FileSystem = require('expo-file-system');
-        const info = await FileSystem.getInfoAsync(uri);
-        if (alive) setExists(Boolean(info.exists && (info.size ?? 0) > 0));
+        const sz = await getFileSize(uri);
+        if (alive) setExists(Boolean(sz != null && sz > 0));
       } catch {
-        if (alive) setExists(true);
+        if (alive) setExists(false);
       }
     })();
     return () => { alive = false; };

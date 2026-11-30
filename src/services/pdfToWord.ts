@@ -58,6 +58,7 @@ import {
   base64ToUint8Array,
   uniqueOutputName,
   validateOutputFile,
+  writeBase64String,
 } from './pdfIo';
 
 // pdfjs needs its worker. In Expo the legacy build is the one that runs
@@ -653,9 +654,7 @@ export async function convertPdfToDocx(
     throw new ConversionError('WRITE_FAILED', 'Failed to build the Word document.', undefined, err);
   }
   try {
-    await FileSystem.writeAsStringAsync(outUri, base64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+    await writeBase64String(outUri, base64);
   } catch (err) {
     throw new ConversionError(
       'WRITE_FAILED',

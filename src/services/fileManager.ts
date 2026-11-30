@@ -7,12 +7,21 @@
  * folder on Android uses the Storage Access Framework (the user picks the
  * folder once, the app never writes outside what the user granted).
  */
+import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { PDFDocument } from 'pdf-lib';
 import { ConversionError } from './errors';
-import { ensureOutputDir, getFileSize, getOutputDir, readFileAsBytes } from './pdfIo';
+import {
+  deleteWebOutputFile,
+  ensureOutputDir,
+  getFileSize,
+  getOutputDir,
+  listWebOutputFiles,
+  readFileAsBytes,
+  renameWebOutputFile,
+} from './pdfIo';
 import { formatBytes } from '../utils/format';
 
 export { formatBytes };
@@ -123,8 +132,29 @@ export async function pickAny(): Promise<PickedFile | null> {
  * guessed count).
  */
 export async function getFileInfo(uri: string): Promise<FileInfo> {
-  const info = await FileSystem.getInfoAsync(uri, { size: true });
   const name = decodeURIComponent(uri.split('/').pop() ?? 'file');
+  if (Platform.OS === 'web' || uri.startsWith('blob:') || uri.startsWith('data:') || uri.startsWith('webmem://')) {
+    const size = await getFileSize(uri);
+    let pageCount: number | null = null;
+    if (size != null) {
+      try {
+        const bytes = await readFileAsBytes(uri);
+        const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+        pageCount = doc.getPageCount();
+      } catch {
+        pageCount = null;
+      }
+    }
+    return {
+      uri,
+      name,
+      size,
+      mimeType: mimeTypeForName(name),
+      pageCount,
+      modifiedAt: Date.now(),
+    };
+  }
+  const info = await FileSystem.getInfoAsync(uri, { size: true });
   let pageCount: number | null = null;
   if (name.toLowerCase().endsWith('.pdf') && info.exists) {
     try {
@@ -150,6 +180,14 @@ export async function getFileInfo(uri: string): Promise<FileInfo> {
 
 /** All converted files in SmartConverter/, newest first. */
 export async function listRecentFiles(): Promise<RecentFile[]> {
+  if (Platform.OS === 'web') {
+    return listWebOutputFiles()
+      .map((f) => ({
+        ...f,
+        extension: f.name.includes('.') ? f.name.split('.').pop()!.toLowerCase() : '',
+      }))
+      .sort((a, b) => b.modifiedAt - a.modifiedAt);
+  }
   const dir = await ensureOutputDir();
   let names: string[];
   try {
@@ -181,7 +219,24 @@ export async function listRecentFiles(): Promise<RecentFile[]> {
  * lives in the app's Documents folder, which is visible in Files.
  * Returns the URI of the saved copy.
  */
+async function triggerWebDownload(uri: string, fileName: string): Promise<void> {
+  const bytes = await readFileAsBytes(uri);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mimeTypeForName(fileName) });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function saveToDownloads(uri: string, fileName: string): Promise<string> {
+  if (Platform.OS === 'web') {
+    await triggerWebDownload(uri, fileName);
+    return fileName;
+  }
   const dir = getOutputDir();
   void dir;
   const SAF = FileSystem.StorageAccessFramework;
@@ -217,6 +272,11 @@ export async function shareFile(
   mimeType?: string,
   dialogTitle = 'Share file',
 ): Promise<void> {
+  if (Platform.OS === 'web') {
+    const fileName = decodeURIComponent(uri.split('/').pop() ?? 'converted-file');
+    await triggerWebDownload(uri, fileName);
+    return;
+  }
   const available = await Sharing.isAvailableAsync();
   if (!available) {
     throw new ConversionError('UNSUPPORTED', 'Sharing is not available on this device.');
@@ -240,6 +300,9 @@ export async function openFile(uri: string): Promise<void> {
 export async function renameFile(uri: string, newName: string): Promise<string> {
   const clean = newName.replace(/[\\/]/g, '_').trim();
   if (!clean) throw new ConversionError('INVALID_INPUT', 'Enter a new file name.');
+  if (Platform.OS === 'web' || uri.startsWith('webmem://')) {
+    return renameWebOutputFile(uri, clean);
+  }
   const dir = uri.slice(0, uri.lastIndexOf('/') + 1);
   const dest = `${dir}${clean}`;
   const existing = await FileSystem.getInfoAsync(dest);
@@ -251,6 +314,10 @@ export async function renameFile(uri: string, newName: string): Promise<string> 
 }
 
 export async function deleteFile(uri: string): Promise<void> {
+  if (Platform.OS === 'web' || uri.startsWith('webmem://')) {
+    deleteWebOutputFile(uri);
+    return;
+  }
   const info = await FileSystem.getInfoAsync(uri);
   if (info.exists) await FileSystem.deleteAsync(uri, { idempotent: true });
 }

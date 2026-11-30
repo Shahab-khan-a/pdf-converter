@@ -31,8 +31,10 @@ import {
   ensureOutputDir,
   outputPath,
   readFileAsBytes,
+  uint8ArrayToBase64,
   uniqueOutputName,
   validateOutputFile,
+  writeBase64String,
 } from './pdfIo';
 import { parsePageSelection } from './pdfToWord';
 
@@ -81,9 +83,8 @@ function mimeTypeForImage(uri: string): string {
 
 /** Read an image file and return a data URL Tesseract can recognise. */
 async function imageUriToDataUrl(uri: string): Promise<string> {
-  const base64 = await FileSystem.readAsStringAsync(uri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  const bytes = await readFileAsBytes(uri);
+  const base64 = uint8ArrayToBase64(bytes);
   if (!base64) {
     throw new ConversionError('INVALID_INPUT', 'The selected image is empty or unreadable.');
   }
@@ -374,9 +375,7 @@ export async function ocrPdfToDocx(
   await ensureOutputDir();
   const outUri = outputPath(fileName);
   const base64 = await Packer.toBase64String(doc);
-  await FileSystem.writeAsStringAsync(outUri, base64, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  await writeBase64String(outUri, base64);
   const fileSize = await validateOutputFile(outUri, 'docx');
   emit(100, 'Done');
   return {
@@ -422,9 +421,7 @@ export async function ocrImageToDocx(
   const fileName = await uniqueOutputName(baseName, '.docx');
   await ensureOutputDir();
   const outUri = outputPath(fileName);
-  await FileSystem.writeAsStringAsync(outUri, await Packer.toBase64String(doc), {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  await writeBase64String(outUri, await Packer.toBase64String(doc));
   const fileSize = await validateOutputFile(outUri, 'docx');
   return { uri: outUri, fileName, fileSize, pageCount: 1, pagesConverted: 1, language };
 }

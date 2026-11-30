@@ -11,6 +11,7 @@ import { useHistory } from '../store/AppContext';
 import PrimaryButton from '../components/PrimaryButton';
 import ProgressBar from '../components/ProgressBar';
 import { convertPdfToDocx } from '../services/pdfToWord';
+import { getFileSize } from '../services/pdfIo';
 import * as pdfTools from '../services/pdfTools';
 import * as ocr from '../services/ocr';
 import * as queue from '../services/conversionQueue';
@@ -142,16 +143,11 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         throw Object.assign(new Error('The converter finished but produced no output file.'), { code: 'NO_OUTPUT' });
       }
       const allOutputs: RunResult[] = [result, ...(((result as any)._extraOutputs ?? []) as RunResult[])];
-      try {
-        const FileSystem = require('expo-file-system');
-        const info = await FileSystem.getInfoAsync((result as any).uri);
-        if (!info.exists || (info.size ?? 0) === 0) {
-          throw Object.assign(new Error('The converted file is empty or missing.'), { code: 'INVALID_OUTPUT' });
-        }
-        (result as any).size = (result as any).size ?? info.size;
-      } catch (e: any) {
-        if (e?.code === 'INVALID_OUTPUT') throw e;
+      const sz = await getFileSize((result as any).uri);
+      if (sz == null || sz === 0) {
+        throw Object.assign(new Error('The converted file is empty or missing.'), { code: 'INVALID_OUTPUT' });
       }
+      (result as any).size = (result as any).size ?? sz;
       setRunning(false);
       let historyItem: any = null;
       try {
