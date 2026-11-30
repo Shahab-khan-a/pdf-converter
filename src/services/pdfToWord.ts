@@ -61,22 +61,16 @@ import {
   writeBase64String,
 } from './pdfIo';
 
-// pdfjs needs its worker. In Expo the legacy build is the one that runs
-// under Hermes; the assignment is guarded so a missing worker surfaces as
-// a clear error instead of a silent hang.
+// Use pdfjs in-thread (disableWorker: true) when no valid worker URL string is
+// configured, avoiding Metro/browser worker-fetch crashes and page reloads.
 try {
-  const gwo = (pdfjsLib as unknown as { GlobalWorkerOptions?: { workerSrc?: string } })
+  const gwo = (pdfjsLib as unknown as { GlobalWorkerOptions?: { workerSrc?: unknown } })
     .GlobalWorkerOptions;
-  if (gwo && !gwo.workerSrc) {
-    // Metro resolves this to the bundled worker in a dev build / web.
-    const req = (globalThis as unknown as { require?: (id: string) => unknown }).require;
-    if (typeof req === 'function') {
-      gwo.workerSrc = req('pdfjs-dist/legacy/build/pdf.worker.min.js') as string;
-    }
+  if (gwo && typeof gwo.workerSrc !== 'string') {
+    gwo.workerSrc = '';
   }
 } catch {
-  // Worker setup is best-effort here; getDocument will throw a usable
-  // error if the worker truly cannot load.
+  // Best-effort guard.
 }
 
 export const MAX_FILE_SIZE_FREE = 100 * 1024 * 1024; // 100 MB
@@ -560,7 +554,12 @@ export async function convertPdfToDocx(
   emit(3, 'Opening PDF');
   let pdf: pdfjsLib.PDFDocumentProxy;
   try {
-    const loadingTask = pdfjsLib.getDocument({ data: bytes });
+    const loadingTask = pdfjsLib.getDocument({
+      data: bytes,
+      disableWorker: true,
+      isEvalSupported: false,
+      verbosity: 0,
+    } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]);
     pdf = await loadingTask.promise;
   } catch (err) {
     const message = err instanceof Error ? err.message : '';
@@ -593,6 +592,9 @@ export async function convertPdfToDocx(
   for (let idx = 0; idx < pageNumbers.length; idx++) {
     const pageNumber = pageNumbers[idx];
     emit(5 + (80 * idx) / pageNumbers.length, 'Extracting text', pageNumber, totalPages);
+    if (idx % 5 === 0) {
+      await new Promise<void>((r) => setTimeout(r, 0));
+    }
     const page = await pdf.getPage(pageNumber);
     const viewport = page.getViewport({ scale: 1 });
     const textContent = await page.getTextContent();

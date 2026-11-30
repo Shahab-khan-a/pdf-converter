@@ -296,7 +296,7 @@ export async function ocrPdfToDocx(
   const bytes = await readFileAsBytes(inputUri);
   let pdf: pdfjsLib.PDFDocumentProxy;
   try {
-    pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    pdf = await pdfjsLib.getDocument({ data: bytes, disableWorker: true, isEvalSupported: false, verbosity: 0 } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]).promise;
   } catch (err) {
     const message = err instanceof Error ? err.message : '';
     if (/password|encrypted/i.test(message)) {

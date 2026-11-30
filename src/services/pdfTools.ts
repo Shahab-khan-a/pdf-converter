@@ -451,7 +451,7 @@ export async function pdfToImages(
   const bytes = await readFileAsBytes(uri);
   let pdf: pdfjsLib.PDFDocumentProxy;
   try {
-    pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    pdf = await pdfjsLib.getDocument({ data: bytes, disableWorker: true, isEvalSupported: false, verbosity: 0 } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]).promise;
   } catch (err) {
     throw new ConversionError('CORRUPT_PDF', 'Could not open this PDF.', undefined, err);
   }
@@ -497,7 +497,7 @@ export async function extractPdfText(
   const bytes = await readFileAsBytes(uri);
   let pdf: pdfjsLib.PDFDocumentProxy;
   try {
-    pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    pdf = await pdfjsLib.getDocument({ data: bytes, disableWorker: true, isEvalSupported: false, verbosity: 0 } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]).promise;
   } catch (err) {
     throw new ConversionError('CORRUPT_PDF', 'Could not open this PDF.', undefined, err);
   }
@@ -554,7 +554,7 @@ export async function pdfToExcel(
   const bytes = await readFileAsBytes(uri);
   let pdf: pdfjsLib.PDFDocumentProxy;
   try {
-    pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    pdf = await pdfjsLib.getDocument({ data: bytes, disableWorker: true, isEvalSupported: false, verbosity: 0 } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]).promise;
   } catch (err) {
     throw new ConversionError('CORRUPT_PDF', 'Could not open this PDF.', undefined, err);
   }
