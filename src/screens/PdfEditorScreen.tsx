@@ -132,10 +132,10 @@ function InlineTextBox({
   onUpdateBox: (patch: Partial<PdfTextEdit>) => void;
 }) {
   const scale = canvasWidth / (pageWidthPt || 612);
-  const displayFontSize = Math.max(10, item.fontSize * scale);
-  const boxWidthNorm = item.width ?? Math.max(0.32, Math.min(0.65, 1 - item.x - 0.02));
-  const boxWidthPx = Math.max(72, Math.min(canvasWidth - item.x * canvasWidth - 4, boxWidthNorm * canvasWidth));
-  const coverH = item.coverHeight ? Math.max(displayFontSize * 1.35, item.coverHeight * canvasHeight) : undefined;
+  const displayFontSize = Math.max(5, item.fontSize * scale);
+  const boxWidthNorm = item.width ?? Math.max(0.28, Math.min(0.65, 1 - item.x - 0.02));
+  const boxWidthPx = Math.max(48, Math.min(canvasWidth - item.x * canvasWidth - 2, boxWidthNorm * canvasWidth));
+  const coverH = item.coverHeight ? Math.max(displayFontSize * 1.15, item.coverHeight * canvasHeight) : undefined;
 
   const moveStartRef = useRef<{ x: number; y: number }>({ x: item.x, y: item.y });
   const moveResponder = useMemo(
@@ -189,18 +189,17 @@ function InlineTextBox({
           width: boxWidthPx,
           minHeight: coverH,
           backgroundColor: bgColor,
-          paddingHorizontal: item.backgroundColor ? 3 : 0,
-          paddingVertical: item.backgroundColor ? 1 : 0,
+          paddingHorizontal: item.backgroundColor ? 2 : 0,
           borderRadius: 2,
         }}>
         <Text
           style={{
             color: item.color,
             fontSize: displayFontSize,
-            lineHeight: displayFontSize * 1.25,
-            fontWeight: '500',
+            lineHeight: displayFontSize * 1.15,
+            fontWeight: '400',
           }}>
-          {item.text || 'Tap to type…'}
+          {item.text}
         </Text>
       </TouchableOpacity>
     );
@@ -219,8 +218,8 @@ function InlineTextBox({
         borderStyle: 'dashed',
         borderColor: accentColor,
         borderRadius: 4,
-        paddingHorizontal: 4,
-        paddingVertical: 2,
+        paddingHorizontal: 2,
+        paddingVertical: 1,
         zIndex: 20,
       }}>
       {/* Top-left drag handle to move text box freely on the page */}
@@ -242,7 +241,7 @@ function InlineTextBox({
           {
             color: item.color,
             fontSize: displayFontSize,
-            lineHeight: displayFontSize * 1.25,
+            lineHeight: displayFontSize * 1.15,
           },
           Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
         ]}
@@ -413,7 +412,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
     setEdits((prev) =>
       prev.filter((item) => {
         if (item.id !== activeTextId || item.kind !== 'text') return true;
-        return item.text.trim().length > 0 || Boolean(item.backgroundColor);
+        return item.text.trim().length > 0;
       }),
     );
     setActiveTextId(null);
@@ -421,15 +420,9 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
 
   const placeOrSelectInlineText = useCallback(
     (pt: { x: number; y: number }) => {
-      // Remove any previously empty active draft without background cover.
+      // Remove any previously empty text boxes so blank ghost labels are never left behind.
       setEdits((prev) =>
-        prev.filter(
-          (item) =>
-            item.id !== activeTextId ||
-            item.kind !== 'text' ||
-            item.text.trim().length > 0 ||
-            Boolean(item.backgroundColor),
-        ),
+        prev.filter((item) => item.kind !== 'text' || item.text.trim().length > 0),
       );
 
       // 1. Check if user tapped an existing PDF text line token to edit in-place.
@@ -444,14 +437,14 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
 
       const id = uid('txt');
       if (hitToken) {
-        const nextFont = Math.max(8, Math.min(48, Math.round(hitToken.fontSize)));
+        const nextFont = Math.max(5, Math.min(48, Math.round(hitToken.fontSize * 10) / 10));
         const nextEdit: PdfTextEdit = {
           id,
           kind: 'text',
           page: currentPage,
           x: hitToken.x,
           y: hitToken.y,
-          width: Math.max(0.25, Math.min(0.95 - hitToken.x, hitToken.width + 0.08)),
+          width: Math.max(0.16, Math.min(0.96 - hitToken.x, hitToken.width + 0.03)),
           backgroundColor: '#FFFFFF',
           coverWidth: hitToken.width,
           coverHeight: hitToken.height,
@@ -674,7 +667,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
 
   const adjustFontSize = (delta: number) => {
     const base = activeTextEdit ? activeTextEdit.fontSize : fontSize;
-    const next = Math.max(8, Math.min(48, base + delta));
+    const next = Math.max(5, Math.min(48, Math.round((base + delta) * 10) / 10));
     setFontSize(next);
     if (activeTextEdit) {
       updateTextEdit(activeTextEdit.id, { fontSize: next });
@@ -716,7 +709,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
   const nonEmptyEdits = useMemo(
     () =>
       edits.filter(
-        (e) => e.kind !== 'text' || e.text.trim().length > 0 || Boolean(e.backgroundColor),
+        (e) => e.kind !== 'text' || e.text.trim().length > 0,
       ),
     [edits],
   );
@@ -932,13 +925,13 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
             {tool === 'text' && (
               <View style={styles.sizeRow}>
                 <TouchableOpacity
-                  onPress={() => adjustFontSize(-2)}
+                  onPress={() => adjustFontSize(-1)}
                   style={[styles.adjBtn, { backgroundColor: colors.surfaceVariant }]}>
                   <Text style={[styles.adjBtnText, { color: colors.onSurface }]}>A-</Text>
                 </TouchableOpacity>
                 <Text style={[styles.sizeReadout, { color: colors.onSurface }]}>{activeSize}pt</Text>
                 <TouchableOpacity
-                  onPress={() => adjustFontSize(2)}
+                  onPress={() => adjustFontSize(1)}
                   style={[styles.adjBtn, { backgroundColor: colors.surfaceVariant }]}>
                   <Text style={[styles.adjBtnText, { color: colors.onSurface }]}>A+</Text>
                 </TouchableOpacity>
@@ -1260,8 +1253,8 @@ const styles = StyleSheet.create({
   inlineTextInput: {
     padding: 0,
     margin: 0,
-    fontWeight: '500',
-    minHeight: 18,
+    fontWeight: '400',
+    minHeight: 12,
   },
   footer: {
     paddingHorizontal: 14,

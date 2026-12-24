@@ -90,12 +90,13 @@ function extractNormalizedTextTokens(
             item.transform[4] ?? 0,
             vpH - (item.transform[5] ?? 0),
           ];
-    const fontSize = Math.max(
-      8,
-      Math.min(72, Math.hypot(t[2] ?? 0, t[3] ?? 0) || item.height || 12),
-    );
+    const rawHeight =
+      item.height && item.height > 0
+        ? item.height
+        : Math.hypot(t[2] ?? 0, t[3] ?? 0) || Math.hypot(t[0] ?? 0, t[1] ?? 0) || 11;
+    const fontSize = Math.max(5, Math.min(72, Math.round(rawHeight * 10) / 10));
     const x = Math.max(0, Math.min(0.98, (t[4] ?? 0) / vpW));
-    const y = Math.max(0, Math.min(0.98, ((t[5] ?? 0) - fontSize * 0.88) / vpH));
+    const y = Math.max(0, Math.min(0.98, ((t[5] ?? 0) - fontSize * 0.9) / vpH));
     const width = Math.max(
       0.02,
       Math.min(1 - x, (item.width || fontSize * item.str.length * 0.5) / vpW),
@@ -282,7 +283,7 @@ export async function applyPdfEdits(
     } else if (edit.kind === 'text') {
       const text = edit.text.trim();
       if (!text && !edit.backgroundColor) continue;
-      const size = Math.max(8, Math.min(72, edit.fontSize || 16));
+      const size = Math.max(5, Math.min(72, edit.fontSize || 16));
       const lineHeight = size * 1.25;
       const tx = Math.max(4, Math.min(width - 20, edit.x * width));
       const maxWidth =
