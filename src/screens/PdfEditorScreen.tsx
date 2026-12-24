@@ -34,7 +34,7 @@ import type {
 type Props = { navigation: any; route: any };
 type EditorTool = 'text' | 'highlight' | 'draw' | 'erase';
 
-const TEXT_COLORS = ['#111827', '#144A9C', '#DC2626', '#16A34A'];
+const TEXT_COLORS = ['#111827', '#4B5563', '#144A9C', '#DC2626', '#16A34A', '#FFFFFF'];
 const HIGHLIGHT_COLORS = ['#FACC15', '#4ADE80', '#60A5FA', '#F472B6'];
 
 function uid(prefix: string): string {
@@ -132,7 +132,7 @@ function InlineTextBox({
   onUpdateBox: (patch: Partial<PdfTextEdit>) => void;
 }) {
   const scale = canvasWidth / (pageWidthPt || 612);
-  const displayFontSize = Math.max(5, item.fontSize * scale);
+  const displayFontSize = Math.max(7, item.fontSize * scale);
   const boxWidthNorm = item.width ?? Math.max(0.28, Math.min(0.65, 1 - item.x - 0.02));
   const boxWidthPx = Math.max(48, Math.min(canvasWidth - item.x * canvasWidth - 2, boxWidthNorm * canvasWidth));
   const coverH = item.coverHeight ? Math.max(displayFontSize * 1.15, item.coverHeight * canvasHeight) : undefined;
@@ -197,7 +197,8 @@ function InlineTextBox({
             color: item.color,
             fontSize: displayFontSize,
             lineHeight: displayFontSize * 1.15,
-            fontWeight: '400',
+            fontWeight: item.bold ? '700' : '400',
+            fontStyle: item.italic ? 'italic' : 'normal',
           }}>
           {item.text}
         </Text>
@@ -213,7 +214,7 @@ function InlineTextBox({
         top: item.y * canvasHeight,
         width: boxWidthPx,
         minHeight: coverH,
-        backgroundColor: item.backgroundColor ?? 'rgba(255,255,255,0.92)',
+        backgroundColor: item.backgroundColor ?? 'rgba(255,255,255,0.12)',
         borderWidth: 1.5,
         borderStyle: 'dashed',
         borderColor: accentColor,
@@ -242,6 +243,8 @@ function InlineTextBox({
             color: item.color,
             fontSize: displayFontSize,
             lineHeight: displayFontSize * 1.15,
+            fontWeight: item.bold ? '700' : '400',
+            fontStyle: item.italic ? 'italic' : 'normal',
           },
           Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
         ]}
@@ -272,6 +275,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
   const [tool, setTool] = useState<EditorTool>('text');
   const [color, setColor] = useState<string>(TEXT_COLORS[0]);
   const [fontSize, setFontSize] = useState<number>(16);
+  const [bold, setBold] = useState<boolean>(false);
   const [strokeWidth, setStrokeWidth] = useState<number>(3);
   const [coverBg, setCoverBg] = useState<boolean>(true);
 
@@ -445,15 +449,19 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
           x: hitToken.x,
           y: hitToken.y,
           width: Math.max(0.16, Math.min(0.96 - hitToken.x, hitToken.width + 0.03)),
-          backgroundColor: '#FFFFFF',
+          backgroundColor: hitToken.backgroundColor,
           coverWidth: hitToken.width,
           coverHeight: hitToken.height,
           text: hitToken.str,
           fontSize: nextFont,
-          color,
+          color: hitToken.color,
+          bold: hitToken.bold,
+          italic: hitToken.italic,
         };
         setFontSize(nextFont);
-        setCoverBg(true);
+        setBold(hitToken.bold);
+        setColor(hitToken.color);
+        setCoverBg(Boolean(hitToken.backgroundColor));
         setEdits((prev) => [...prev, nextEdit]);
         setActiveTextId(id);
         return;
@@ -471,11 +479,12 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
         text: '',
         fontSize,
         color,
+        bold,
       };
       setEdits((prev) => [...prev, nextEdit]);
       setActiveTextId(id);
     },
-    [activeTextId, preview, currentPage, color, coverBg, fontSize],
+    [activeTextId, preview, currentPage, color, coverBg, fontSize, bold],
   );
 
   const eraseAtPoint = useCallback(
@@ -674,6 +683,15 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
     }
   };
 
+  const toggleBold = () => {
+    const current = activeTextEdit ? Boolean(activeTextEdit.bold) : bold;
+    const next = !current;
+    setBold(next);
+    if (activeTextEdit) {
+      updateTextEdit(activeTextEdit.id, { bold: next });
+    }
+  };
+
   const toggleCoverBg = () => {
     const current = activeTextEdit ? Boolean(activeTextEdit.backgroundColor) : coverBg;
     const next = !current;
@@ -759,6 +777,12 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
     }
   };
 
+  const palette = useMemo(() => {
+    if (tool === 'highlight') return HIGHLIGHT_COLORS;
+    const active = activeTextEdit?.color;
+    return active && !TEXT_COLORS.includes(active) ? [active, ...TEXT_COLORS] : TEXT_COLORS;
+  }, [tool, activeTextEdit]);
+
   if (loading) {
     return (
       <View style={[styles.centerState, { backgroundColor: colors.background }]}>
@@ -783,9 +807,9 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
     );
   }
 
-  const palette = tool === 'highlight' ? HIGHLIGHT_COLORS : TEXT_COLORS;
   const activeColor = activeTextEdit ? activeTextEdit.color : color;
   const activeSize = activeTextEdit ? activeTextEdit.fontSize : fontSize;
+  const activeBold = activeTextEdit ? Boolean(activeTextEdit.bold) : bold;
   const activeCover = activeTextEdit ? Boolean(activeTextEdit.backgroundColor) : coverBg;
 
   const toolHint =
@@ -914,8 +938,13 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
                     styles.swatch,
                     {
                       backgroundColor: c,
-                      borderColor: activeColor === c ? colors.onBackground : 'transparent',
-                      borderWidth: activeColor === c ? 2.5 : 0,
+                      borderColor:
+                        activeColor === c
+                          ? colors.primary
+                          : c.toUpperCase() === '#FFFFFF'
+                            ? colors.border
+                            : 'transparent',
+                      borderWidth: activeColor === c ? 2.5 : c.toUpperCase() === '#FFFFFF' ? 1 : 0,
                     },
                   ]}
                 />
@@ -934,6 +963,28 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
                   onPress={() => adjustFontSize(1)}
                   style={[styles.adjBtn, { backgroundColor: colors.surfaceVariant }]}>
                   <Text style={[styles.adjBtnText, { color: colors.onSurface }]}>A+</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={toggleBold}
+                  style={[
+                    styles.adjBtn,
+                    {
+                      backgroundColor: activeBold
+                        ? colors.primaryContainer
+                        : colors.surfaceVariant,
+                      borderColor: activeBold ? colors.primary : 'transparent',
+                      borderWidth: 1,
+                    },
+                  ]}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '800',
+                      color: activeBold ? colors.primary : colors.onSurfaceVariant,
+                    }}>
+                    B
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -1112,6 +1163,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
                     }
                     setTool('text');
                     setFontSize(tx.fontSize);
+                    setBold(Boolean(tx.bold));
                     setColor(tx.color);
                     setCoverBg(Boolean(tx.backgroundColor));
                     setActiveTextId(tx.id);

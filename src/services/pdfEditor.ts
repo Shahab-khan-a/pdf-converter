@@ -26,6 +26,10 @@ export interface PdfPageTextToken {
   width: number; // normalized 0..1
   height: number; // normalized 0..1
   fontSize: number; // PDF points
+  bold: boolean;
+  italic: boolean;
+  color: string;
+  backgroundColor?: string;
 }
 
 export interface PdfEditorPagePreview {
@@ -50,6 +54,26 @@ export interface PdfEditorSaveResult {
   pageCount: number;
 }
 
+function toHexByte(v: number): string {
+  return Math.max(0, Math.min(255, Math.round(v)))
+    .toString(16)
+    .padStart(2, '0')
+    .toUpperCase();
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+}
+
+function isLightColor(hex: string): boolean {
+  const clean = hex.replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 195;
+}
+
 /** Parse a #RRGGBB hex string into pdf-lib rgb(0..1) values. */
 export function parseHexColor(hex: string) {
   const clean = hex.replace('#', '').trim();
@@ -62,10 +86,220 @@ export function parseHexColor(hex: string) {
   return rgb(r, g, b);
 }
 
+/** Resolve bold/italic flags from pdfjs fontName, styles, and commonObjs metadata. */
+function resolveFontFlags(
+  fontName: string | undefined,
+  styles: Record<string, { fontFamily?: string }> | undefined,
+  commonObjs: { has?: (id: string) => boolean; get?: (id: string) => any } | undefined,
+): { bold: boolean; italic: boolean } {
+  if (!fontName) return { bold: false, italic: false };
+  const obj = commonObjs?.has?.(fontName) ? commonObjs.get?.(fontName) : null;
+  const family = styles?.[fontName]?.fontFamily ?? '';
+  const combined = `${obj?.name ?? ''} ${family} ${fontName}`;
+  const bold = Boolean(
+    obj?.bold ||
+      obj?.black ||
+      /bold|black|heavy|semibold|demi|700|800|900/i.test(combined),
+  );
+  const italic = Boolean(obj?.italic || /italic|oblique/i.test(combined));
+  return { bold, italic };
+}
+
+interface ColoredTextRun {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1 (baseline)
+  color: string;
+}
+
+function mulMatrix(m1: number[], m2: number[]): number[] {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+function parseRgbArgs(args: unknown[]): string | null {
+  if (!args || args.length === 0) return null;
+  const first = args[0];
+  if (typeof first === 'string' && /^#[0-9a-f]{6}$/i.test(first)) {
+    return first.toUpperCase();
+  }
+  const arr = Array.isArray(first) || ArrayBuffer.isView(first) ? Array.from(first as ArrayLike<number>) : args;
+  if (arr.length >= 3) {
+    const r = Number(arr[0]);
+    const g = Number(arr[1]);
+    const b = Number(arr[2]);
+    if ([r, g, b].every(Number.isFinite)) {
+      const scale = r <= 1 && g <= 1 && b <= 1 && (r !== 0 || g !== 0 || b !== 0) ? 255 : 1;
+      return rgbToHex(r * scale, g * scale, b * scale);
+    }
+  }
+  return null;
+}
+
+/** Extract normalized (x, y, fillColor) for every text show operator in a pdfjs operator list. */
+function extractColoredRunsFromOpList(
+  opList: { fnArray?: number[]; argsArray?: unknown[][] } | null | undefined,
+  viewport: { width: number; height: number; transform: number[] },
+): ColoredTextRun[] {
+  const OPS = (pdfjsLib as unknown as { OPS?: Record<string, number> }).OPS;
+  if (!OPS || !opList?.fnArray || !opList.argsArray) return [];
+  const vpW = viewport.width || 612;
+  const vpH = viewport.height || 792;
+
+  const stack: Array<{ ctm: number[]; fill: string }> = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  let fill = '#111827';
+  let textMatrix = [1, 0, 0, 1, 0, 0];
+  let lineMatrix = [1, 0, 0, 1, 0, 0];
+  let leading = 0;
+
+  const runs: ColoredTextRun[] = [];
+  const { fnArray, argsArray } = opList;
+
+  for (let i = 0; i < fnArray.length; i++) {
+    const fn = fnArray[i];
+    const args = (argsArray[i] ?? []) as unknown[];
+
+    if (fn === OPS.save) {
+      stack.push({ ctm: [...ctm], fill });
+    } else if (fn === OPS.restore) {
+      const prev = stack.pop();
+      if (prev) {
+        ctm = prev.ctm;
+        fill = prev.fill;
+      }
+    } else if (fn === OPS.transform && args.length >= 6) {
+      ctm = mulMatrix(ctm, args.slice(0, 6).map(Number));
+    } else if (fn === OPS.setFillRGBColor) {
+      const hex = parseRgbArgs(args);
+      if (hex) fill = hex;
+    } else if (fn === OPS.setFillGray && args.length >= 1) {
+      const g = Number(args[0]);
+      if (Number.isFinite(g)) {
+        const val = g <= 1 ? g * 255 : g;
+        fill = rgbToHex(val, val, val);
+      }
+    } else if (fn === OPS.setFillCMYKColor && args.length >= 4) {
+      const [c, m, y, k] = args.map(Number);
+      if ([c, m, y, k].every(Number.isFinite)) {
+        const r = 255 * (1 - c) * (1 - k);
+        const g = 255 * (1 - m) * (1 - k);
+        const b = 255 * (1 - y) * (1 - k);
+        fill = rgbToHex(r, g, b);
+      }
+    } else if (fn === OPS.beginText) {
+      textMatrix = [1, 0, 0, 1, 0, 0];
+      lineMatrix = [1, 0, 0, 1, 0, 0];
+    } else if (fn === OPS.setLeading && args.length >= 1) {
+      leading = Number(args[0]) || 0;
+    } else if (fn === OPS.setTextMatrix && args.length >= 6) {
+      textMatrix = args.slice(0, 6).map(Number);
+      lineMatrix = [...textMatrix];
+    } else if (fn === OPS.moveText && args.length >= 2) {
+      lineMatrix = mulMatrix(lineMatrix, [1, 0, 0, 1, Number(args[0]) || 0, Number(args[1]) || 0]);
+      textMatrix = [...lineMatrix];
+    } else if (fn === OPS.setLeadingMoveText && args.length >= 2) {
+      const ty = Number(args[1]) || 0;
+      leading = -ty;
+      lineMatrix = mulMatrix(lineMatrix, [1, 0, 0, 1, Number(args[0]) || 0, ty]);
+      textMatrix = [...lineMatrix];
+    } else if (fn === OPS.nextLine) {
+      lineMatrix = mulMatrix(lineMatrix, [1, 0, 0, 1, 0, -leading]);
+      textMatrix = [...lineMatrix];
+    } else if (
+      fn === OPS.showText ||
+      fn === OPS.showSpacedText ||
+      fn === OPS.nextLineShowText ||
+      fn === OPS.nextLineSetSpacingShowText
+    ) {
+      if (fn === OPS.nextLineShowText || fn === OPS.nextLineSetSpacingShowText) {
+        lineMatrix = mulMatrix(lineMatrix, [1, 0, 0, 1, 0, -leading]);
+        textMatrix = [...lineMatrix];
+      }
+      const combined = mulMatrix(viewport.transform, mulMatrix(ctm, textMatrix));
+      runs.push({
+        x: Math.max(0, Math.min(1, combined[4] / vpW)),
+        y: Math.max(0, Math.min(1, combined[5] / vpH)),
+        color: fill,
+      });
+    }
+  }
+
+  return runs;
+}
+
+function matchRunColor(
+  x: number,
+  baselineY: number,
+  runs: ColoredTextRun[],
+): string {
+  let bestColor = '#111827';
+  let bestDist = 0.04;
+  for (const r of runs) {
+    const d = Math.hypot(r.x - x, (r.y - baselineY) * 1.5);
+    if (d < bestDist) {
+      bestDist = d;
+      bestColor = r.color;
+    }
+  }
+  return bestColor;
+}
+
+/** Sample background color around a token box from a rendered Web canvas. */
+function sampleTokenBackground(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  tok: PdfPageTextToken,
+): string | undefined {
+  const pxLeft = Math.max(0, Math.min(canvasWidth - 1, Math.round(tok.x * canvasWidth) - 2));
+  const pxRight = Math.max(0, Math.min(canvasWidth - 1, Math.round((tok.x + tok.width) * canvasWidth) + 2));
+  const pxTop = Math.max(0, Math.min(canvasHeight - 1, Math.round(tok.y * canvasHeight) - 2));
+  const pxBottom = Math.max(0, Math.min(canvasHeight - 1, Math.round((tok.y + tok.height) * canvasHeight) + 2));
+  const samples = [
+    [pxLeft, pxTop],
+    [pxRight, pxTop],
+    [pxLeft, pxBottom],
+    [pxRight, pxBottom],
+  ];
+  const counts = new Map<string, number>();
+  for (const [sx, sy] of samples) {
+    try {
+      const data = ctx.getImageData(sx, sy, 1, 1).data;
+      if (data[3] < 200) continue;
+      const hex = rgbToHex(data[0], data[1], data[2]);
+      counts.set(hex, (counts.get(hex) ?? 0) + 1);
+    } catch {
+      return isLightColor(tok.color) ? undefined : '#FFFFFF';
+    }
+  }
+  let bestHex: string | undefined;
+  let bestCount = 0;
+  for (const [hex, count] of counts.entries()) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestHex = hex;
+    }
+  }
+  if (bestHex) return bestHex;
+  return isLightColor(tok.color) ? undefined : '#FFFFFF';
+}
+
 /** Group raw pdfjs text runs on the same baseline into editable line tokens. */
 function extractNormalizedTextTokens(
   items: unknown[],
   viewport: { width: number; height: number; transform: number[] },
+  styles?: Record<string, { fontFamily?: string }>,
+  commonObjs?: { has?: (id: string) => boolean; get?: (id: string) => any },
+  coloredRuns: ColoredTextRun[] = [],
+  canvasCtx?: CanvasRenderingContext2D | null,
+  canvasWidth = 0,
+  canvasHeight = 0,
 ): PdfPageTextToken[] {
   const vpW = viewport.width || 612;
   const vpH = viewport.height || 792;
@@ -77,6 +311,7 @@ function extractNormalizedTextTokens(
       transform?: number[];
       width?: number;
       height?: number;
+      fontName?: string;
     };
     if (!item.str || !item.transform || item.str.trim().length === 0) continue;
     const t =
@@ -90,19 +325,26 @@ function extractNormalizedTextTokens(
             item.transform[4] ?? 0,
             vpH - (item.transform[5] ?? 0),
           ];
+    const matrixFontSize =
+      Math.hypot(t[2] ?? 0, t[3] ?? 0) || Math.hypot(t[0] ?? 0, t[1] ?? 0);
     const rawHeight =
-      item.height && item.height > 0
-        ? item.height
-        : Math.hypot(t[2] ?? 0, t[3] ?? 0) || Math.hypot(t[0] ?? 0, t[1] ?? 0) || 11;
-    const fontSize = Math.max(5, Math.min(72, Math.round(rawHeight * 10) / 10));
+      matrixFontSize > 0
+        ? matrixFontSize
+        : item.height && item.height > 0
+          ? item.height
+          : 11;
+    const fontSize = Math.max(6, Math.min(72, Math.round(rawHeight * 10) / 10));
     const x = Math.max(0, Math.min(0.98, (t[4] ?? 0) / vpW));
+    const baselineY = Math.max(0, Math.min(1, (t[5] ?? 0) / vpH));
     const y = Math.max(0, Math.min(0.98, ((t[5] ?? 0) - fontSize * 0.9) / vpH));
     const width = Math.max(
       0.02,
       Math.min(1 - x, (item.width || fontSize * item.str.length * 0.5) / vpW),
     );
     const height = Math.max(0.016, Math.min(0.2, (fontSize * 1.25) / vpH));
-    raw.push({ str: item.str, x, y, width, height, fontSize });
+    const { bold, italic } = resolveFontFlags(item.fontName, styles, commonObjs);
+    const color = matchRunColor(x, baselineY, coloredRuns);
+    raw.push({ str: item.str, x, y, width, height, fontSize, bold, italic, color });
   }
 
   raw.sort((a, b) => (Math.abs(a.y - b.y) > 0.008 ? a.y - b.y : a.x - b.x));
@@ -114,7 +356,10 @@ function extractNormalizedTextTokens(
       prev &&
       Math.abs(prev.y - tok.y) <= Math.max(prev.height, tok.height) * 0.45 &&
       tok.x - (prev.x + prev.width) < 0.025 &&
-      tok.x >= prev.x - 0.01
+      tok.x >= prev.x - 0.01 &&
+      prev.bold === tok.bold &&
+      prev.italic === tok.italic &&
+      prev.color === tok.color
     ) {
       const gap = tok.x - (prev.x + prev.width);
       const sep = gap > 0.004 && !prev.str.endsWith(' ') && !tok.str.startsWith(' ') ? ' ' : '';
@@ -122,10 +367,18 @@ function extractNormalizedTextTokens(
       prev.str = `${prev.str}${sep}${tok.str}`;
       prev.width = newEnd - prev.x;
       prev.height = Math.max(prev.height, tok.height);
-      prev.fontSize = Math.round((prev.fontSize + tok.fontSize) / 2);
+      prev.fontSize = Math.round(((prev.fontSize + tok.fontSize) / 2) * 10) / 10;
     } else {
       merged.push({ ...tok });
     }
+  }
+
+  for (const tok of merged) {
+    tok.backgroundColor = canvasCtx
+      ? sampleTokenBackground(canvasCtx, canvasWidth, canvasHeight, tok)
+      : isLightColor(tok.color)
+        ? undefined
+        : '#FFFFFF';
   }
   return merged;
 }
@@ -134,7 +387,7 @@ function extractNormalizedTextTokens(
  * Open a PDF for interactive editing: inspects page dimensions via pdfjs-dist
  * and provides per-page previews (rendered image on Web / canvas-enabled
  * builds, or extracted text snippet fallback on native without canvas) plus
- * normalized text line tokens so users can tap existing PDF text to edit it.
+ * normalized text line tokens with font size, bold/italic, and fill color.
  */
 export async function loadPdfEditorSession(uri: string): Promise<PdfEditorSession> {
   const bytes = await readFileAsBytes(uri);
@@ -184,15 +437,54 @@ export async function loadPdfEditorSession(uri: string): Promise<PdfEditorSessio
     let dataUrl: string | null = null;
     let textSnippet = '';
     let textTokens: PdfPageTextToken[] = [];
-    try {
-      const rendered = await renderPageToImage(page, 1.5, 'png');
-      dataUrl = rendered.dataUrl;
-    } catch {
-      // Native mobile without a canvas factory falls back to text preview.
+    let canvasCtx: CanvasRenderingContext2D | null = null;
+    let canvasWidth = 0;
+    let canvasHeight = 0;
+
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      try {
+        const renderVp = page.getViewport({ scale: 1.5 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(renderVp.width);
+        canvas.height = Math.floor(renderVp.height);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+          dataUrl = canvas.toDataURL('image/png', 0.92);
+          canvasCtx = ctx;
+          canvasWidth = canvas.width;
+          canvasHeight = canvas.height;
+        }
+      } catch {
+        dataUrl = null;
+      }
+    } else {
+      try {
+        const rendered = await renderPageToImage(page, 1.5, 'png');
+        dataUrl = rendered.dataUrl;
+      } catch {
+        // Native mobile without a canvas factory falls back to text preview.
+      }
     }
+
     try {
+      const opList =
+        typeof page.getOperatorList === 'function' ? await page.getOperatorList() : null;
+      const coloredRuns = extractColoredRunsFromOpList(
+        opList as { fnArray?: number[]; argsArray?: unknown[][] } | null,
+        vp,
+      );
       const content = await page.getTextContent();
-      textTokens = extractNormalizedTextTokens(content.items, vp);
+      textTokens = extractNormalizedTextTokens(
+        content.items,
+        vp,
+        content.styles as Record<string, { fontFamily?: string }> | undefined,
+        page.commonObjs as { has?: (id: string) => boolean; get?: (id: string) => any } | undefined,
+        coloredRuns,
+        canvasCtx,
+        canvasWidth,
+        canvasHeight,
+      );
       textSnippet = textTokens
         .map((t) => t.str.trim())
         .filter(Boolean)
@@ -257,7 +549,10 @@ export async function applyPdfEdits(
     );
   }
 
-  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const regularFont = await doc.embedFont(StandardFonts.Helvetica);
+  const boldFont = await doc.embedFont(StandardFonts.HelveticaBold);
+  const italicFont = await doc.embedFont(StandardFonts.HelveticaOblique);
+  const boldItalicFont = await doc.embedFont(StandardFonts.HelveticaBoldOblique);
   const pdfPages = doc.getPages();
 
   for (const edit of edits) {
@@ -309,13 +604,21 @@ export async function applyPdfEdits(
       }
 
       if (text) {
+        const activeFont =
+          edit.bold && edit.italic
+            ? boldItalicFont
+            : edit.bold
+              ? boldFont
+              : edit.italic
+                ? italicFont
+                : regularFont;
         page.drawText(text, {
           x: tx,
           y: ty,
           size,
           lineHeight,
           maxWidth,
-          font,
+          font: activeFont,
           color,
         });
       }

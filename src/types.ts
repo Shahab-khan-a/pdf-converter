@@ -132,6 +132,8 @@ export interface PdfTextEdit {
   text: string;
   fontSize: number;
   color: string;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 /** Normalized (0..1) highlight rectangle placed on a PDF page. */

@@ -76,6 +76,7 @@ describe('pdfEditor', () => {
         coverHeight: 0.04,
         fontSize: 16,
         color: '#144A9C',
+        bold: true,
       },
       {
         id: 'd1',
