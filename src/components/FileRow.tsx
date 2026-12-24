@@ -17,12 +17,12 @@ export interface FileRowProps {
   onRemove?: () => void;
 }
 
-function fileVisual(file: PickedFile): {
+function fileVisual(file?: Partial<PickedFile> | null): {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   isPdf: boolean;
 } {
-  const mime = file.mimeType ?? '';
-  const name = file.name.toLowerCase();
+  const mime = (file?.mimeType ?? '').toLowerCase();
+  const name = (file?.name ?? '').toLowerCase();
   if (mime.includes('pdf') || name.endsWith('.pdf')) {
     return { icon: 'document-text', isPdf: true };
   }
@@ -64,16 +64,17 @@ export default function FileRow({
   const effectiveRemove = onRemove ?? onDelete;
   const { colors, radius, spacing, typography, shadows } = useTheme();
   const { icon, isPdf } = fileVisual(file);
+  const fileName = file?.name?.trim() || 'Untitled file';
   const badgeBg = isPdf ? colors.secondaryContainer : colors.primaryContainer;
   const badgeColor = isPdf ? colors.secondary : colors.primary;
 
-  const metaParts = [formatFileSize(file.size)];
-  if (typeof file.pageCount === 'number') {
+  const metaParts = [formatFileSize(file?.size ?? 0)];
+  if (typeof file?.pageCount === 'number') {
     metaParts.push(
       file.pageCount === 1 ? '1 page' : `${file.pageCount} pages`,
     );
   }
-  if (file.mimeType) {
+  if (file?.mimeType) {
     metaParts.push(file.mimeType);
   }
 
@@ -103,7 +104,7 @@ export default function FileRow({
         <Text
           style={[typography.label, { color: colors.text }]}
           numberOfLines={1}>
-          {file.name}
+          {fileName}
         </Text>
         <Text
           style={[
@@ -118,7 +119,7 @@ export default function FileRow({
         <Pressable
           onPress={onShare}
           accessibilityRole="button"
-          accessibilityLabel={`Share ${file.name}`}
+          accessibilityLabel={`Share ${fileName}`}
           hitSlop={8}
           style={[styles.actionBtn, { backgroundColor: colors.surfaceVariant }]}>
           <Ionicons name="share-outline" size={18} color={colors.textSecondary} />
@@ -128,7 +129,7 @@ export default function FileRow({
         <Pressable
           onPress={onRename}
           accessibilityRole="button"
-          accessibilityLabel={`Rename ${file.name}`}
+          accessibilityLabel={`Rename ${fileName}`}
           hitSlop={8}
           style={[styles.actionBtn, { backgroundColor: colors.surfaceVariant }]}>
           <Ionicons name="pencil" size={16} color={colors.textSecondary} />
@@ -138,7 +139,7 @@ export default function FileRow({
         <Pressable
           onPress={effectiveRemove}
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${file.name}`}
+          accessibilityLabel={`Remove ${fileName}`}
           hitSlop={8}
           style={[styles.actionBtn, { backgroundColor: colors.errorContainer }]}>
           <Ionicons name="close" size={18} color={colors.error} />
@@ -155,7 +156,7 @@ export default function FileRow({
     <Pressable
       onPress={effectivePress}
       accessibilityRole="button"
-      accessibilityLabel={file.name}
+      accessibilityLabel={fileName}
       style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
       {content}
     </Pressable>

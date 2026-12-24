@@ -11,6 +11,7 @@ import EmptyState from '../components/EmptyState';
 import FileRow from '../components/FileRow';
 import * as fileManager from '../services/fileManager';
 import { formatSize } from './FilePickerScreen';
+import { historyItemToFile } from '../types';
 
 type Props = { navigation: any };
 
@@ -29,25 +30,28 @@ export default function HistoryScreen({ navigation }: Props) {
   };
 
   const openItem = async (item: any) => {
+    const file = historyItemToFile(item);
     try {
       const open = (fileManager as any).openFile;
-      if (typeof open === 'function') await open(item.uri ?? item.path);
+      if (typeof open === 'function') await open(file.uri);
       else Alert.alert('Cannot open', 'No file opener is available in this build.');
     } catch (e: any) {
       Alert.alert('Could not open file', e?.message ?? 'The file may have been moved or deleted.');
     }
   };
   const shareItem = async (item: any) => {
+    const file = historyItemToFile(item);
     try {
       const share = (fileManager as any).shareFile;
-      if (typeof share === 'function') await share(item.uri ?? item.path, item.name);
+      if (typeof share === 'function') await share(file.uri, file.name);
       else Alert.alert('Cannot share', 'Sharing is not available in this build.');
     } catch (e: any) {
       Alert.alert('Could not share file', e?.message ?? 'Please try again.');
     }
   };
   const deleteItem = (item: any) => {
-    Alert.alert('Delete?', `"${item.name ?? 'This file'}" will be removed from history and storage.`, [
+    const file = historyItemToFile(item);
+    Alert.alert('Delete?', `"${file.name}" will be removed from history and storage.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
@@ -56,7 +60,7 @@ export default function HistoryScreen({ navigation }: Props) {
             const remove = historyStore.removeItem ?? historyStore.removeHistory ?? historyStore.deleteItem;
             if (typeof remove === 'function') await remove(item.id);
             const del = (fileManager as any).deleteFile;
-            if (typeof del === 'function' && item.uri) await del(item.uri);
+            if (typeof del === 'function' && file.uri) await del(file.uri);
           } catch (e: any) {
             Alert.alert('Could not delete', e?.message ?? 'Please try again.');
           }
@@ -71,8 +75,9 @@ export default function HistoryScreen({ navigation }: Props) {
     try {
       const rename = historyStore.renameItem ?? historyStore.renameHistory ?? historyStore.rename;
       if (typeof rename === 'function') await rename(renameTarget.id, name);
+      const targetUri = historyItemToFile(renameTarget).uri;
       const fmRename = (fileManager as any).renameFile;
-      if (typeof fmRename === 'function' && renameTarget.uri) await fmRename(renameTarget.uri, name);
+      if (typeof fmRename === 'function' && targetUri) await fmRename(targetUri, name);
     } catch (e: any) {
       Alert.alert('Could not rename', e?.message ?? 'Please try again.');
     } finally { setRenameTarget(null); }
@@ -121,17 +126,23 @@ export default function HistoryScreen({ navigation }: Props) {
       ) : (
         <FlatList
           data={history}
-          keyExtractor={(item: any) => String(item.id ?? item.uri ?? item.name)}
-          renderItem={({ item }: any) => (
-            <FileRow
-              file={{ uri: item.uri ?? item.path, name: item.name, size: item.size, pageCount: item.pageCount }}
-              subtitle={`${dateLabel(item)} · ${item.type ?? item.tool ?? 'Converted'} · ${formatSize(item.size)}`}
-              onOpen={() => openItem(item)}
-              onShare={() => shareItem(item)}
-              onDelete={() => deleteItem(item)}
-              onRename={() => { setRenameTarget(item); setRenameValue(String(item.name ?? '')); }}
-            />
-          )}
+          keyExtractor={(item: any, index: number) => {
+            const file = historyItemToFile(item);
+            return String(item?.id ?? (file.uri || file.name || index));
+          }}
+          renderItem={({ item }: any) => {
+            const file = historyItemToFile(item);
+            return (
+              <FileRow
+                file={file}
+                subtitle={`${dateLabel(item)} · ${item.type ?? item.tool ?? 'Converted'} · ${formatSize(file.size)}`}
+                onOpen={() => openItem(item)}
+                onShare={() => shareItem(item)}
+                onDelete={() => deleteItem(item)}
+                onRename={() => { setRenameTarget(item); setRenameValue(file.name); }}
+              />
+            );
+          }}
         />
       )}
 

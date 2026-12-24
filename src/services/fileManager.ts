@@ -221,15 +221,21 @@ export async function listRecentFiles(): Promise<RecentFile[]> {
  */
 async function triggerWebDownload(uri: string, fileName: string): Promise<void> {
   const bytes = await readFileAsBytes(uri);
-  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mimeTypeForName(fileName) });
+  // Copy into a dedicated Uint8Array so Blob gets exact byte bounds (not a larger backing buffer).
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const safeName = fileName.trim() || 'converted-file';
+  const blob = new Blob([copy.buffer], { type: mimeTypeForName(safeName) });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName;
+  a.download = safeName;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // Keep blob URL alive long enough for browser Save-As dialogs and Safe Browsing checks.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function saveToDownloads(uri: string, fileName: string): Promise<string> {
@@ -269,11 +275,15 @@ export async function saveToDownloads(uri: string, fileName: string): Promise<st
 /** Share a file (WhatsApp, Gmail, Drive…). Throws if sharing is unavailable. */
 export async function shareFile(
   uri: string,
-  mimeType?: string,
+  mimeTypeOrName?: string,
   dialogTitle = 'Share file',
 ): Promise<void> {
+  const isMime = Boolean(mimeTypeOrName && mimeTypeOrName.includes('/'));
   if (Platform.OS === 'web') {
-    const fileName = decodeURIComponent(uri.split('/').pop() ?? 'converted-file');
+    const fileName =
+      !isMime && mimeTypeOrName
+        ? mimeTypeOrName
+        : decodeURIComponent(uri.split('/').pop() ?? 'converted-file');
     await triggerWebDownload(uri, fileName);
     return;
   }
@@ -281,10 +291,11 @@ export async function shareFile(
   if (!available) {
     throw new ConversionError('UNSUPPORTED', 'Sharing is not available on this device.');
   }
+  const resolvedMime = isMime ? mimeTypeOrName : mimeTypeForName(mimeTypeOrName || uri);
   await Sharing.shareAsync(uri, {
-    mimeType: mimeType ?? mimeTypeForName(uri),
+    mimeType: resolvedMime,
     dialogTitle,
-    UTI: mimeType === 'application/pdf' ? 'com.adobe.pdf' : undefined,
+    UTI: resolvedMime === 'application/pdf' ? 'com.adobe.pdf' : undefined,
   });
 }
 

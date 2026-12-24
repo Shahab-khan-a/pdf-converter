@@ -16,19 +16,16 @@
     "assetBundlePatterns": [
       "**/*"
     ],
-    "extra": {
-      "eas": {
-        "projectId": "00000000-0000-0000-0000-000000000000"
-      }
-    },
     "icon": "./assets/icon.png",
     "ios": {
       "bundleIdentifier": "com.smartdoc.pdf2word",
       "supportsTablet": true
     },
-    "name": "PDF to Word \u2013 Smart Document Converter",
+    "name": "PDF to Word – Smart Document Converter",
     "orientation": "portrait",
-    "plugins": [],
+    "plugins": [
+      "expo-font"
+    ],
     "scheme": "pdf-to-word-converter",
     "slug": "pdf-to-word-converter",
     "splash": {
@@ -42,6 +39,11 @@
       "bundler": "metro",
       "favicon": "./assets/favicon.png",
       "output": "single"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b43f22e8-eac8-4a01-a741-af92b2fdada5"
+      }
     }
   }
 }

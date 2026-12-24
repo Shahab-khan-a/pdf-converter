@@ -9,8 +9,10 @@
     "expo": "~52.0.0",
     "expo-asset": "~11.0.0",
     "expo-constants": "~17.0.0",
+    "expo-dev-client": "~5.0.20",
     "expo-document-picker": "~13.0.3",
     "expo-file-system": "~18.0.0",
+    "expo-font": "~13.0.4",
     "expo-localization": "~16.0.1",
     "expo-sharing": "~13.0.1",
     "expo-sqlite": "~15.1.0",
@@ -35,6 +37,11 @@
   },
   "main": "index.js",
   "name": "pdf-to-word-converter",
+  "overrides": {
+    "expo": "$expo",
+    "react": "$react",
+    "react-dom": "$react-dom"
+  },
   "private": true,
   "scripts": {
     "android": "expo run:android",

@@ -32,7 +32,7 @@
  */
 import * as FileSystem from 'expo-file-system';
 import { PDFDocument, PDFPage, degrees, rgb, StandardFonts } from 'pdf-lib';
-import * as pdfjsLib from 'pdfjs-dist';
+import { pdfjsLib } from './pdfjs';
 import { ConversionError } from './errors';
 import {
   createZipStore,

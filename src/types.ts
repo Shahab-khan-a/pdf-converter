@@ -113,3 +113,20 @@ export function formatFileSize(bytes: number): string {
   }
   return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unitIndex]}`;
 }
+
+/** Normalize a HistoryItem (or legacy entry) into a PickedFile for FileRow and file actions. */
+export function historyItemToFile(
+  item: (Partial<HistoryItem> & {
+    uri?: string;
+    path?: string;
+    name?: string;
+    pageCount?: number;
+  }) | null | undefined,
+): PickedFile {
+  return {
+    uri: item?.outputUri ?? item?.uri ?? item?.path ?? '',
+    name: item?.outputName ?? item?.name ?? item?.sourceName ?? 'Converted file',
+    size: typeof item?.size === 'number' && Number.isFinite(item.size) ? item.size : 0,
+    pageCount: item?.pageCount,
+  };
+}

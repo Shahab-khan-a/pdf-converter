@@ -18,7 +18,7 @@ import {
   RocketIllustration,
   type MockupToolKind,
 } from '../components/DocIllustration';
-import type { ToolId } from '../types';
+import { historyItemToFile, type ToolId } from '../types';
 import * as fileManager from '../services/fileManager';
 
 type Props = { navigation: any };
@@ -58,25 +58,28 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   const handleOpen = async (item: any) => {
+    const file = historyItemToFile(item);
     try {
       const open = (fileManager as any).openFile;
-      if (typeof open === 'function') await open(item.uri ?? item.path);
+      if (typeof open === 'function') await open(file.uri);
       else Alert.alert('Cannot open', 'No file opener is available in this build.');
     } catch (e: any) {
       Alert.alert('Could not open file', e?.message ?? 'The file may have been moved or deleted.');
     }
   };
   const handleShare = async (item: any) => {
+    const file = historyItemToFile(item);
     try {
       const share = (fileManager as any).shareFile;
-      if (typeof share === 'function') await share(item.uri ?? item.path, item.name);
+      if (typeof share === 'function') await share(file.uri, file.name);
       else Alert.alert('Cannot share', 'Sharing is not available in this build.');
     } catch (e: any) {
       Alert.alert('Could not share file', e?.message ?? 'Please try again.');
     }
   };
   const handleDelete = (item: any) => {
-    Alert.alert('Delete file?', `"${item.name ?? 'This file'}" will be removed from history and storage.`, [
+    const file = historyItemToFile(item);
+    Alert.alert('Delete file?', `"${file.name}" will be removed from history and storage.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
@@ -85,7 +88,7 @@ export default function HomeScreen({ navigation }: Props) {
             const remove = historyStore.removeItem ?? historyStore.removeHistory ?? historyStore.deleteItem;
             if (typeof remove === 'function') await remove(item.id);
             const del = (fileManager as any).deleteFile;
-            if (typeof del === 'function' && item.uri) await del(item.uri);
+            if (typeof del === 'function' && file.uri) await del(file.uri);
           } catch (e: any) {
             Alert.alert('Could not delete', e?.message ?? 'Please try again.');
           }
@@ -217,17 +220,23 @@ export default function HomeScreen({ navigation }: Props) {
             <FlatList
               data={recent}
               scrollEnabled={false}
-              keyExtractor={(item: any) => String(item.id ?? item.uri ?? item.name)}
-              renderItem={({ item }: any) => (
-                <FileRow
-                  file={{ uri: item.uri ?? item.path, name: item.name, size: item.size, pageCount: item.pageCount }}
-                  subtitle={`${item.type ?? item.tool ?? 'Converted'} · ${formatSize(item.size)}`}
-                  onOpen={() => handleOpen(item)}
-                  onShare={() => handleShare(item)}
-                  onDelete={() => handleDelete(item)}
-                  onRename={undefined}
-                />
-              )}
+              keyExtractor={(item: any, index: number) => {
+                const file = historyItemToFile(item);
+                return String(item?.id ?? (file.uri || file.name || index));
+              }}
+              renderItem={({ item }: any) => {
+                const file = historyItemToFile(item);
+                return (
+                  <FileRow
+                    file={file}
+                    subtitle={`${item.type ?? item.tool ?? 'Converted'} · ${formatSize(file.size)}`}
+                    onOpen={() => handleOpen(item)}
+                    onShare={() => handleShare(item)}
+                    onDelete={() => handleDelete(item)}
+                    onRename={undefined}
+                  />
+                );
+              }}
             />
           </>
         )}

@@ -1,7 +1,7 @@
 // SplashScreen — branded logo, app name, fade/scale animation, then routes onward.
 // Navigates to Onboarding on first launch, otherwise Home, after ~1.2s.
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useSettings } from '../store/AppContext';
@@ -17,9 +17,10 @@ export default function SplashScreen({ navigation }: Props) {
   const done = useRef(false);
 
   useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
     Animated.parallel([
-      Animated.timing(fade, { toValue: 1, duration: 650, useNativeDriver: true }),
-      Animated.spring(scale, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
+      Animated.timing(fade, { toValue: 1, duration: 650, useNativeDriver }),
+      Animated.spring(scale, { toValue: 1, friction: 6, tension: 80, useNativeDriver }),
     ]).start();
 
     const timer = setTimeout(() => {
@@ -68,11 +69,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 24,
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
+    ...Platform.select({
+      web: {
+        boxShadow: '0px 6px 12px rgba(0, 0, 0, 0.2)',
+      },
+      default: {
+        elevation: 8,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.2,
+        shadowRadius: 12,
+      },
+    }),
   },
   pdfBadge: {
     position: 'absolute',

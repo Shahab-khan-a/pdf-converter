@@ -2,7 +2,7 @@
 // (expo-file-system) before enabling Open; Share / Save use expo-sharing and
 // fileManager.saveToDownloads (SAF). Convert Another returns to Home.
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
@@ -25,7 +25,12 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
   const name: string = result.name ?? result.outputName ?? uri?.split('/').pop() ?? 'Converted file';
 
   useEffect(() => {
-    Animated.spring(pop, { toValue: 1, friction: 5, tension: 90, useNativeDriver: true }).start();
+    Animated.spring(pop, {
+      toValue: 1,
+      friction: 5,
+      tension: 90,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
     let alive = true;
     (async () => {
       if (!uri) { setExists(false); return; }

@@ -4,7 +4,7 @@
 // AbortController. Success -> ConversionComplete (and history); failure ->
 // error code + real Retry + Back. Never reports success for an invalid output.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, Easing, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useHistory } from '../store/AppContext';
@@ -33,10 +33,34 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [cancelled, setCancelled] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
   const attemptRef = useRef(0);
   const spin = useRef(new Animated.Value(0)).current;
+
+  const appendLog = (message: string, detail?: unknown) => {
+    const time = new Date().toISOString().slice(11, 23);
+    const extra =
+      detail === undefined
+        ? ''
+        : typeof detail === 'string'
+          ? ` — ${detail}`
+          : ` — ${(() => {
+              try {
+                return JSON.stringify(detail);
+              } catch {
+                return String(detail);
+              }
+            })()}`;
+    const line = `[${time}] ${message}${extra}`;
+    if (detail instanceof Error) {
+      console.error('[ConversionProgress]', line, detail);
+    } else {
+      console.log('[ConversionProgress]', line);
+    }
+    setLogs((prev) => [...prev.slice(-39), line]);
+  };
 
   useEffect(() => {
     if (!running) {
@@ -48,7 +72,7 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         toValue: 1,
         duration: 1400,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }),
     );
     loop.start();
@@ -62,17 +86,37 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
 
   const onProgress = (p: number, label?: string) => {
     if (typeof p === 'number' && Number.isFinite(p)) setProgress(Math.max(0, Math.min(100, p)));
-    if (label) setPhase(label);
+    if (label) {
+      setPhase(label);
+      appendLog(`Progress ${Math.round(p ?? 0)}%`, label);
+    }
   };
 
   const run = async () => {
     const attempt = ++attemptRef.current;
     abortRef.current = new AbortController();
+    setLogs([]);
     setError(null); setProgress(null); setPhase('Preparing…'); setRunning(true); setCancelled(false);
     try {
       const signal = abortRef.current.signal;
       const input: any = files[0] ?? {};
       void signal;
+      appendLog('Starting conversion', {
+        attempt,
+        tool,
+        fileCount: files.length,
+        name: input?.name,
+        uri: typeof input?.uri === 'string' ? input.uri.slice(0, 80) : typeof input?.uri,
+        size: input?.size,
+        mode: settings?.mode,
+        pages: settings?.pages,
+        platform: Platform.OS,
+      });
+      if (!input?.uri) {
+        throw Object.assign(new Error('No input file URI was passed to the converter.'), {
+          code: 'INVALID_INPUT',
+        });
+      }
       let result: RunResult | null = null;
       const t = tool as string;
 
@@ -143,11 +187,13 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         throw Object.assign(new Error('The converter finished but produced no output file.'), { code: 'NO_OUTPUT' });
       }
       const allOutputs: RunResult[] = [result, ...(((result as any)._extraOutputs ?? []) as RunResult[])];
+      appendLog('Engine finished, validating output', { uri: (result as any).uri });
       const sz = await getFileSize((result as any).uri);
       if (sz == null || sz === 0) {
         throw Object.assign(new Error('The converted file is empty or missing.'), { code: 'INVALID_OUTPUT' });
       }
       (result as any).size = (result as any).size ?? sz;
+      appendLog('Output validated', { size: (result as any).size });
       setRunning(false);
       let historyItem: any = null;
       try {
@@ -157,28 +203,44 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
             historyItem = await add({ sourceName: input.name ?? 'Document', outputName: (o as any).fileName ?? (o as any).name ?? 'Converted file', outputUri: o.uri, tool: t, mode: settings.mode ?? 'editable', size: (o as any).fileSize ?? (o as any).size ?? 0, status: 'completed' });
           }
         }
-      } catch { /* history failure must not block delivery of the file */ }
+      } catch (histErr) {
+        appendLog('History save warning (non-fatal)', String((histErr as Error)?.message ?? histErr));
+      }
       const completeResult = historyItem ?? { id: `${Date.now()}`, sourceName: input.name ?? 'Document', outputName: (result as any).fileName ?? (result as any).name ?? 'Converted file', outputUri: result.uri, tool: t, mode: settings.mode ?? 'editable', size: (result as any).fileSize ?? (result as any).size ?? 0, createdAt: Date.now(), status: 'completed' };
+      appendLog('Navigating to ConversionComplete', { outputName: completeResult.outputName });
       navigation.replace('ConversionComplete', { result: completeResult });
     } catch (e: any) {
       if (attempt !== attemptRef.current) return;
       setRunning(false);
       if (e?.name === 'AbortError' || signalAborted(abortRef.current) || (/abort|cancel/i.test(String(e?.message ?? '')) && cancelled)) {
+        appendLog('Conversion cancelled');
         setCancelled(true);
         setPhase('Conversion cancelled.');
         return;
       }
-      setError({ code: e?.code ?? 'CONVERSION_FAILED', message: e?.message ?? 'Conversion failed. Please try again.' });
+      const errDetail = {
+        code: e?.code ?? 'CONVERSION_FAILED',
+        message: e?.message ?? String(e ?? 'Conversion failed. Please try again.'),
+        cause: e?.cause ? String(e.cause?.message ?? e.cause) : undefined,
+        stack: typeof e?.stack === 'string' ? e.stack.split('\n').slice(0, 4).join(' | ') : undefined,
+      };
+      console.error('[ConversionProgress] Conversion failed:', e);
+      appendLog(`FAILED (${errDetail.code})`, errDetail);
+      setError({ code: errDetail.code, message: errDetail.message });
     }
   };
 
   function signalAborted(c: AbortController | null) { try { return !!c?.signal.aborted; } catch { return false; } }
 
   useEffect(() => {
+    console.log('[ConversionProgress] Screen mounted', { tool, fileCount: files.length });
     if (startedRef.current) return;
     startedRef.current = true;
     run();
-    return () => { try { abortRef.current?.abort(); } catch { /* noop */ } };
+    return () => {
+      console.log('[ConversionProgress] Screen unmounted / aborting');
+      try { abortRef.current?.abort(); } catch { /* noop */ }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -237,6 +299,19 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         </View>
       )}
 
+      {logs.length > 0 && (
+        <View style={[styles.logBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
+          <Text style={[styles.logHeader, { color: colors.onSurfaceVariant }]}>Conversion log</Text>
+          <ScrollView style={styles.logScroll} nestedScrollEnabled>
+            {logs.map((line, idx) => (
+              <Text key={idx} style={[styles.logLine, { color: colors.onSurface }]} selectable>
+                {line}
+              </Text>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
       <View style={styles.bottom}>
         {error ? (
           <>
@@ -273,4 +348,8 @@ const styles = StyleSheet.create({
   errMsg: { fontSize: 15, marginTop: 8, lineHeight: 21, textAlign: 'center' },
   bottom: { marginTop: 'auto', paddingTop: 12 },
   linkBtn: { alignItems: 'center', padding: 14 },
+  logBox: { borderWidth: 1, borderRadius: 12, padding: 10, marginTop: 14, maxHeight: 170 },
+  logHeader: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6 },
+  logScroll: { maxHeight: 130 },
+  logLine: { fontSize: 11, lineHeight: 16, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
 });

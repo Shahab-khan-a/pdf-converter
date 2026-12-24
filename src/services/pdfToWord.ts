@@ -46,7 +46,7 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
-import * as pdfjsLib from 'pdfjs-dist';
+import { pdfjsLib } from './pdfjs';
 import { ConversionError } from './errors';
 import {
   ensureOutputDir,
@@ -60,18 +60,6 @@ import {
   validateOutputFile,
   writeBase64String,
 } from './pdfIo';
-
-// Use pdfjs in-thread (disableWorker: true) when no valid worker URL string is
-// configured, avoiding Metro/browser worker-fetch crashes and page reloads.
-try {
-  const gwo = (pdfjsLib as unknown as { GlobalWorkerOptions?: { workerSrc?: unknown } })
-    .GlobalWorkerOptions;
-  if (gwo && typeof gwo.workerSrc !== 'string') {
-    gwo.workerSrc = '';
-  }
-} catch {
-  // Best-effort guard.
-}
 
 export const MAX_FILE_SIZE_FREE = 100 * 1024 * 1024; // 100 MB
 export const MAX_FILE_SIZE_PREMIUM = 500 * 1024 * 1024; // 500 MB
@@ -540,6 +528,7 @@ export async function convertPdfToDocx(
   }
 
   const bytes = await readFileAsBytes(inputUri);
+  console.log('[pdfToWord] Read input bytes:', bytes.length);
   if (bytes.length === 0) {
     throw new ConversionError('CORRUPT_PDF', 'The selected file is empty.');
   }
@@ -561,7 +550,9 @@ export async function convertPdfToDocx(
       verbosity: 0,
     } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]);
     pdf = await loadingTask.promise;
+    console.log('[pdfToWord] PDF opened, pages:', pdf.numPages);
   } catch (err) {
+    console.error('[pdfToWord] pdfjs getDocument failed:', err);
     const message = err instanceof Error ? err.message : '';
     if (/password|encrypted/i.test(message)) {
       throw new ConversionError(

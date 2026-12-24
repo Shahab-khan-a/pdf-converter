@@ -25,7 +25,7 @@
  */
 import * as FileSystem from 'expo-file-system';
 import { Document, Packer, Paragraph, TextRun, AlignmentType } from 'docx';
-import * as pdfjsLib from 'pdfjs-dist';
+import { pdfjsLib } from './pdfjs';
 import { ConversionError } from './errors';
 import {
   ensureOutputDir,
