@@ -22,9 +22,10 @@ const TOOL_LABELS: Record<string, string> = {
   'compress-pdf': 'Compress PDF', 'rotate-pdf': 'Rotate PDF', 'extract-pages': 'Extract Pages',
   'delete-pages': 'Delete Pages', 'reorder-pages': 'Reorder Pages',
   'protect-pdf': 'Protect PDF', 'unlock-pdf': 'Unlock PDF', 'watermark-pdf': 'Add Watermark',
+  'edit-pdf': 'Edit PDF',
 };
 
-const PDF_TOOLS = new Set(['pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'pdf-to-png', 'pdf-to-pptx', 'pdf-to-text', 'merge-pdf', 'split-pdf', 'compress-pdf', 'rotate-pdf', 'extract-pages', 'delete-pages', 'reorder-pages', 'protect-pdf', 'unlock-pdf', 'watermark-pdf']);
+const PDF_TOOLS = new Set(['pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'pdf-to-png', 'pdf-to-pptx', 'pdf-to-text', 'merge-pdf', 'split-pdf', 'compress-pdf', 'rotate-pdf', 'extract-pages', 'delete-pages', 'reorder-pages', 'protect-pdf', 'unlock-pdf', 'watermark-pdf', 'edit-pdf']);
 const IMAGE_TOOLS = new Set(['image-to-pdf', 'png-to-pdf', 'jpg-to-pdf', 'ocr-scanner']);
 const MULTI_TOOLS = new Set(['merge-pdf', 'image-to-pdf', 'ocr-scanner']);
 
@@ -185,7 +186,13 @@ export default function FilePickerScreen({ navigation, route }: Props) {
           title="Continue"
           icon="arrow-forward"
           disabled={files.length === 0}
-          onPress={() => navigation.navigate('ConversionSettings', { tool, files })}
+          onPress={() => {
+            if (tool === 'edit-pdf') {
+              navigation.navigate('PdfEditor', { file: files[0] });
+            } else {
+              navigation.navigate('ConversionSettings', { tool, files });
+            }
+          }}
         />
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.cancel}>
           <Text style={{ color: colors.onSurfaceVariant, fontWeight: '600' }}>Back</Text>

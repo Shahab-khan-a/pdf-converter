@@ -19,6 +19,7 @@ import HistoryScreen from '../screens/HistoryScreen';
 import PremiumScreen from '../screens/PremiumScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import AllToolsScreen from '../screens/AllToolsScreen';
+import PdfEditorScreen from '../screens/PdfEditorScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -117,6 +118,11 @@ export default function AppNavigator(): React.JSX.Element {
         name="AllTools"
         component={AllToolsScreen}
         options={{ title: 'All tools' }}
+      />
+      <Stack.Screen
+        name="PdfEditor"
+        component={PdfEditorScreen}
+        options={{ title: 'Edit PDF' }}
       />
     </Stack.Navigator>
   );

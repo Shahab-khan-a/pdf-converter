@@ -35,6 +35,7 @@ export type ToolId =
   | 'unlock-pdf'
   | 'watermark'
   | 'watermark-pdf'
+  | 'edit-pdf'
   | 'ocr'
   | 'ocr-scanner'
   | 'image-to-pdf'
@@ -113,6 +114,50 @@ export function formatFileSize(bytes: number): string {
   }
   return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unitIndex]}`;
 }
+
+/** Normalized (0..1) text annotation placed directly on a PDF page. */
+export interface PdfTextEdit {
+  id: string;
+  kind: 'text';
+  page: number; // 1-based
+  x: number;
+  y: number;
+  /** Optional normalized (0..1) max box width for wrapping & inline adjustment. */
+  width?: number;
+  /** Optional background cover color (e.g. '#FFFFFF' to replace existing PDF text). */
+  backgroundColor?: string;
+  /** Optional normalized cover rectangle dimensions captured from original PDF text. */
+  coverWidth?: number;
+  coverHeight?: number;
+  text: string;
+  fontSize: number;
+  color: string;
+}
+
+/** Normalized (0..1) highlight rectangle placed on a PDF page. */
+export interface PdfHighlightEdit {
+  id: string;
+  kind: 'highlight';
+  page: number; // 1-based
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  opacity?: number;
+}
+
+/** Normalized (0..1) freehand pen / signature stroke on a PDF page. */
+export interface PdfStrokeEdit {
+  id: string;
+  kind: 'draw';
+  page: number; // 1-based
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  strokeWidth: number;
+}
+
+export type PdfEditItem = PdfTextEdit | PdfHighlightEdit | PdfStrokeEdit;
 
 /** Normalize a HistoryItem (or legacy entry) into a PickedFile for FileRow and file actions. */
 export function historyItemToFile(

@@ -159,6 +159,24 @@ export default function HomeScreen({ navigation }: Props) {
           </View>
         </TouchableOpacity>
 
+        {/* Direct PDF Editor Quick Action */}
+        <TouchableOpacity
+          onPress={() => openTool('edit-pdf')}
+          activeOpacity={0.9}
+          style={[styles.editBanner, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}
+          accessibilityRole="button">
+          <View style={[styles.editIconWrap, { backgroundColor: colors.primaryContainer }]}>
+            <Ionicons name="create-outline" size={22} color={colors.primary} />
+          </View>
+          <View style={styles.speedTextWrap}>
+            <Text style={[styles.editTitle, { color: colors.onSurface }]}>Edit PDF Directly</Text>
+            <Text style={[styles.editSub, { color: colors.onSurfaceVariant }]}>
+              Add text, highlight & sign any PDF page
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+        </TouchableOpacity>
+
         {/* Tools Header */}
         <View style={styles.sectionRow}>
           <View style={styles.toolsTitleRow}>
@@ -374,4 +392,22 @@ const styles = StyleSheet.create({
   speedTextWrap: { flex: 1 },
   speedTitle: { fontSize: 15, fontWeight: '800' },
   speedSub: { fontSize: 12, marginTop: 2 },
+  editBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 14,
+    marginTop: 14,
+  },
+  editIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  editTitle: { fontSize: 15.5, fontWeight: '700' },
+  editSub: { fontSize: 12.5, marginTop: 2 },
 });

@@ -42,6 +42,7 @@ const GROUPS: { heading: string; accentType: 'word' | 'pdf' | 'ocr'; tools: Tool
     heading: 'Advanced PDF',
     accentType: 'pdf',
     tools: [
+      { id: 'edit-pdf', title: 'Edit PDF', subtitle: 'Add text, highlight & sign directly', icon: 'create-outline', accent: 'word' },
       { id: 'merge-pdf', title: 'Merge PDF', subtitle: 'Combine PDFs into one', icon: 'git-merge-outline', accent: 'pdf', illustration: 'merge-pdf' },
       { id: 'split-pdf', title: 'Split PDF', subtitle: 'Split by page ranges', icon: 'cut-outline', accent: 'pdf', illustration: 'split-pdf' },
       { id: 'compress-pdf', title: 'Compress PDF', subtitle: 'Smaller file, same content', icon: 'contract-outline', accent: 'pdf', illustration: 'compress-pdf' },

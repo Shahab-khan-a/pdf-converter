@@ -28,6 +28,7 @@ export type RootStackParamList = {
   Premium: undefined;
   Settings: undefined;
   AllTools: undefined;
+  PdfEditor: { file: PickedFile };
 };
 
 export type RootStackScreenProps<Screen extends keyof RootStackParamList> =
