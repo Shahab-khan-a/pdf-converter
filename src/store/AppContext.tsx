@@ -10,6 +10,18 @@ import React, {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Localization from 'expo-localization';
 
+import {
+  subscribeAuthState,
+  type FirebaseUserSummary,
+} from '../services/firebaseAuth';
+import {
+  clearHistoryInFirestore,
+  deleteHistoryFromFirestore,
+  loadHistoryFromFirestore,
+  renameHistoryInFirestore,
+  saveHistoryToFirestore,
+  upsertUserProfile,
+} from '../services/firestoreSync';
 import type { ConversionLanguage, HistoryItem } from '../types';
 
 /**
@@ -95,14 +107,78 @@ const noopHistory: HistoryContextValue = {
 export const HistoryContext =
   createContext<HistoryContextValue>(noopHistory);
 
+export interface AuthContextValue {
+  user: FirebaseUserSummary | null;
+  authLoaded: boolean;
+}
+
+export const AuthContext = createContext<AuthContextValue>({
+  user: null,
+  authLoaded: false,
+});
+
+export function AuthProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [user, setUser] = useState<FirebaseUserSummary | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeAuthState((nextUser) => {
+      setUser(nextUser);
+      setAuthLoaded(true);
+      if (nextUser) {
+        void upsertUserProfile(nextUser);
+      }
+    });
+    return unsub;
+  }, []);
+
+  const value = useMemo(() => ({ user, authLoaded }), [user, authLoaded]);
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  return useContext(AuthContext);
+}
+
 export function HistoryProvider({
   children,
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
+  const { user } = useAuth();
+  const userUidRef = useRef<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const loadedRef = useRef(false);
+
+  useEffect(() => {
+    userUidRef.current = user?.uid ?? null;
+    if (!user?.uid) return;
+    let cancelled = false;
+    loadHistoryFromFirestore(user.uid).then((cloudItems) => {
+      if (cancelled || cloudItems.length === 0) return;
+      setHistory((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const merged = [...prev];
+        for (const item of cloudItems) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        return merged
+          .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+          .slice(0, MAX_HISTORY_ITEMS);
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,6 +229,9 @@ export function HistoryProvider({
         createdAt: item.createdAt ?? Date.now(),
       };
       setHistory((prev) => [fullItem, ...prev].slice(0, MAX_HISTORY_ITEMS));
+      if (userUidRef.current) {
+        void saveHistoryToFirestore(userUidRef.current, fullItem);
+      }
       return fullItem;
     },
     [],
@@ -160,10 +239,16 @@ export function HistoryProvider({
 
   const removeHistory = useCallback((id: string) => {
     setHistory((prev) => prev.filter((item) => item.id !== id));
+    if (userUidRef.current) {
+      void deleteHistoryFromFirestore(userUidRef.current, id);
+    }
   }, []);
 
   const clearHistory = useCallback(() => {
     setHistory([]);
+    if (userUidRef.current) {
+      void clearHistoryInFirestore(userUidRef.current);
+    }
   }, []);
 
   const renameHistory = useCallback((id: string, newName: string) => {
@@ -176,6 +261,9 @@ export function HistoryProvider({
         item.id === id ? { ...item, outputName: trimmed } : item,
       ),
     );
+    if (userUidRef.current) {
+      void renameHistoryInFirestore(userUidRef.current, id, trimmed);
+    }
   }, []);
 
   const value = useMemo<HistoryContextValue>(

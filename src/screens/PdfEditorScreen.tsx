@@ -21,6 +21,7 @@ import {
   type PdfEditorPagePreview,
   type PdfEditorSession,
 } from '../services/pdfEditor';
+import { trackAnalyticsEvent } from '../services/firebase';
 import { useHistory } from '../store/AppContext';
 import { useTheme } from '../theme';
 import type {
@@ -741,6 +742,10 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
     setSaving(true);
     try {
       const saved = await applyPdfEdits(file.uri, file.name, nonEmptyEdits);
+      void trackAnalyticsEvent('pdf_edit_saved', {
+        edit_count: nonEmptyEdits.length,
+        page_count: saved.pageCount,
+      });
       let historyItem: any = null;
       try {
         const add = historyStore.addHistory ?? historyStore.addItem ?? historyStore.add;

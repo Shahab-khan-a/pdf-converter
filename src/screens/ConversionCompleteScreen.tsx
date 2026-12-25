@@ -2,7 +2,19 @@
 // (expo-file-system) before enabling Open; Share / Save use expo-sharing and
 // fileManager.saveToDownloads (SAF). Convert Another returns to Home.
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  Animated,
+  Image,
+  Linking,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
@@ -19,6 +31,12 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
   const tool: string = route?.params?.tool ?? 'pdf-to-word';
   const [exists, setExists] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [previewModal, setPreviewModal] = useState<{
+    paragraphs: string[];
+    images: string[];
+  } | null>(null);
+  const [shareModal, setShareModal] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
   const pop = useRef(new Animated.Value(0.6)).current;
 
   const uri: string | undefined = result.uri ?? result.outputUri;
@@ -55,7 +73,14 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
     setBusy(true);
     try {
       const fm: any = fileManager as any;
-      if (typeof fm.openFile === 'function') { await fm.openFile(uri); return; }
+      if (typeof fm.openFile === 'function') {
+        const res = await fm.openFile(uri, name);
+        if (res === 'preview-docx' && typeof fm.extractDocxPreview === 'function') {
+          const preview = await fm.extractDocxPreview(uri);
+          setPreviewModal(preview);
+        }
+        return;
+      }
       const Sharing = require('expo-sharing');
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
       else Alert.alert('Cannot open', 'No app on this device can open this file type.');
@@ -69,7 +94,14 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
     setBusy(true);
     try {
       const fm: any = fileManager as any;
-      if (typeof fm.shareFile === 'function') { await fm.shareFile(uri, name); return; }
+      if (typeof fm.shareFile === 'function') {
+        const res = await fm.shareFile(uri, name);
+        if (res === 'unsupported') {
+          setCopiedNotice(false);
+          setShareModal(true);
+        }
+        return;
+      }
       const Sharing = require('expo-sharing');
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
       else Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
@@ -85,6 +117,7 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       const fm: any = fileManager as any;
       if (typeof fm.saveToDownloads === 'function') {
         const saved = await fm.saveToDownloads(uri, name);
+        if (saved === '') return; // User cancelled Save As dialog.
         Alert.alert('Saved', saved ? `Saved to Downloads${typeof saved === 'string' ? `: ${saved}` : '.'}` : 'Saved to Downloads.');
         return;
       }
@@ -95,6 +128,27 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
     } catch (e: any) {
       Alert.alert('Could not save file', e?.message ?? 'Please try Share instead.');
     } finally { setBusy(false); }
+  };
+
+  const copyDocumentText = async () => {
+    if (!uri) return;
+    try {
+      let text = `${name}`;
+      if (name.toLowerCase().endsWith('.docx')) {
+        const preview = await fileManager.extractDocxPreview(uri);
+        if (preview.paragraphs.length > 0) {
+          text = preview.paragraphs.join('\n\n');
+        }
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedNotice(true);
+      } else {
+        Alert.alert('Copy unavailable', 'Clipboard access is blocked in this browser.');
+      }
+    } catch (e: any) {
+      Alert.alert('Could not copy', e?.message ?? 'Please try again.');
+    }
   };
 
   return (
@@ -152,6 +206,127 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
           <Text style={{ color: colors.primary, fontWeight: '700' }}>Convert another file</Text>
         </TouchableOpacity>
       </View>
+
+      {/* In-App Document Preview Modal (Open in Word on Web) */}
+      <Modal
+        visible={previewModal != null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewModal(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.previewCard, { backgroundColor: colors.surface }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.onSurface }]} numberOfLines={1}>
+                {name}
+              </Text>
+              <TouchableOpacity onPress={() => setPreviewModal(null)} style={styles.closeIcon}>
+                <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.previewScroll} contentContainerStyle={styles.previewScrollContent}>
+              {previewModal?.paragraphs.length ? (
+                previewModal.paragraphs.map((p, idx) => (
+                  <Text key={idx} style={[styles.previewPara, { color: colors.onSurface }]}>
+                    {p}
+                  </Text>
+                ))
+              ) : (
+                <Text style={[styles.previewEmpty, { color: colors.onSurfaceVariant }]}>
+                  {previewModal?.images.length
+                    ? 'Image-based Word document preview:'
+                    : 'Document preview is empty.'}
+                </Text>
+              )}
+              {previewModal?.images.map((imgUri, idx) => (
+                <Image
+                  key={idx}
+                  source={{ uri: imgUri }}
+                  style={styles.previewImg}
+                  resizeMode="contain"
+                />
+              ))}
+            </ScrollView>
+            <View style={styles.modalFooter}>
+              <PrimaryButton
+                title="Download to open in Word"
+                icon="download-outline"
+                onPress={() => {
+                  setPreviewModal(null);
+                  void saveFile();
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Desktop Web Share Options Modal */}
+      <Modal
+        visible={shareModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShareModal(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.shareCard, { backgroundColor: colors.surface }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.onSurface }]}>Share {name}</Text>
+              <TouchableOpacity onPress={() => setShareModal(false)} style={styles.closeIcon}>
+                <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
+              </TouchableOpacity>
+            </View>
+            <Text style={[styles.shareHint, { color: colors.onSurfaceVariant }]}>
+              Your desktop browser does not support direct file sharing. Choose an option below:
+            </Text>
+            <TouchableOpacity
+              onPress={copyDocumentText}
+              style={[styles.shareOption, { borderColor: colors.border }]}>
+              <Ionicons name="copy-outline" size={20} color={colors.primary} />
+              <Text style={[styles.shareOptionText, { color: colors.onSurface }]}>
+                {copiedNotice ? 'Copied text to clipboard!' : 'Copy document text'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setShareModal(false);
+                void Linking.openURL(
+                  `mailto:?subject=${encodeURIComponent(name)}&body=${encodeURIComponent(
+                    `Converted file: ${name}`,
+                  )}`,
+                );
+              }}
+              style={[styles.shareOption, { borderColor: colors.border }]}>
+              <Ionicons name="mail-outline" size={20} color={colors.primary} />
+              <Text style={[styles.shareOptionText, { color: colors.onSurface }]}>
+                Compose Email
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setShareModal(false);
+                void Linking.openURL(
+                  `https://wa.me/?text=${encodeURIComponent(`Converted file: ${name}`)}`,
+                );
+              }}
+              style={[styles.shareOption, { borderColor: colors.border }]}>
+              <Ionicons name="logo-whatsapp" size={20} color="#16A34A" />
+              <Text style={[styles.shareOptionText, { color: colors.onSurface }]}>
+                Open WhatsApp
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setShareModal(false);
+                void saveFile();
+              }}
+              style={[styles.shareOption, { borderColor: colors.border }]}>
+              <Ionicons name="download-outline" size={20} color={colors.primary} />
+              <Text style={[styles.shareOptionText, { color: colors.onSurface }]}>
+                Save file to attach manually
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -187,4 +362,49 @@ const styles = StyleSheet.create({
   },
   secondaryText: { fontSize: 15, fontWeight: '700' },
   linkBtn: { alignItems: 'center', padding: 14 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  previewCard: {
+    width: '100%',
+    maxWidth: 640,
+    maxHeight: '85%',
+    borderRadius: 20,
+    padding: 18,
+  },
+  shareCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 20,
+    padding: 18,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '800', flex: 1, marginRight: 8 },
+  closeIcon: { padding: 4 },
+  previewScroll: { maxHeight: 420, marginBottom: 14 },
+  previewScrollContent: { gap: 8, paddingBottom: 8 },
+  previewPara: { fontSize: 14, lineHeight: 20 },
+  previewEmpty: { fontSize: 14, fontStyle: 'italic' },
+  previewImg: { width: '100%', height: 220, marginTop: 8, borderRadius: 8 },
+  modalFooter: { marginTop: 4 },
+  shareHint: { fontSize: 13, lineHeight: 19, marginBottom: 12 },
+  shareOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 8,
+  },
+  shareOptionText: { fontSize: 14.5, fontWeight: '600' },
 });

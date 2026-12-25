@@ -2,14 +2,39 @@
 // location, privacy policy & terms (in-app text modals), help/support,
 // clear history, cloud-conversion opt-in (explains upload + retention),
 // ad-free note, app version.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Alert, Modal, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
+import * as Google from 'expo-auth-session/providers/google';
+import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
-import { useHistory, useSettings } from '../store/AppContext';
+import { useAuth, useHistory, useSettings } from '../store/AppContext';
 import * as fileManager from '../services/fileManager';
+import {
+  GOOGLE_OAUTH_CONFIG,
+  PRIVACY_POLICY_URL,
+  TERMS_URL,
+} from '../services/firebase';
+import {
+  signInWithGoogleIdToken,
+  signInWithGoogleWeb,
+  signOutFirebase,
+} from '../services/firebaseAuth';
+
+WebBrowser.maybeCompleteAuthSession();
 
 type Props = { navigation: any };
 
@@ -37,10 +62,70 @@ const TERMS_TEXT = `Terms and Conditions — PDF to Word: Smart Document Convert
 
 export default function SettingsScreen({ navigation }: Props) {
   const { colors, spacing, shadows } = useTheme();
+  const { user } = useAuth();
   const settingsStore: any = useSettings?.() ?? {};
   const historyStore: any = useHistory?.() ?? {};
   const settings = settingsStore.settings ?? settingsStore ?? {};
   const [modal, setModal] = useState<'privacy' | 'terms' | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const [googleRequest, googleResponse, promptGoogleAsync] = Google.useIdTokenAuthRequest({
+    webClientId: GOOGLE_OAUTH_CONFIG.webClientId,
+    androidClientId: GOOGLE_OAUTH_CONFIG.androidClientId,
+  });
+
+  useEffect(() => {
+    if (googleResponse?.type === 'success') {
+      const idToken = googleResponse.params?.id_token;
+      if (!idToken) return;
+      setAuthBusy(true);
+      signInWithGoogleIdToken(idToken)
+        .catch((err: any) => {
+          Alert.alert('Google Sign-In failed', err?.message ?? 'Please try again.');
+        })
+        .finally(() => setAuthBusy(false));
+    }
+  }, [googleResponse]);
+
+  const handleGoogleSignIn = async () => {
+    setAuthBusy(true);
+    try {
+      if (Platform.OS === 'web') {
+        await signInWithGoogleWeb();
+      } else {
+        await promptGoogleAsync();
+      }
+    } catch (err: any) {
+      Alert.alert('Google Sign-In failed', err?.message ?? 'Please try again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    try {
+      await signOutFirebase();
+    } catch (err: any) {
+      Alert.alert('Sign out failed', err?.message ?? 'Please try again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const openLegalUrl = async (type: 'privacy' | 'terms') => {
+    const url = type === 'privacy' ? PRIVACY_POLICY_URL : TERMS_URL;
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+        return;
+      }
+    } catch {
+      // Fallback to in-app modal below.
+    }
+    setModal(type);
+  };
 
   const update = async (patch: Record<string, any>) => {
     try {
@@ -140,6 +225,63 @@ export default function SettingsScreen({ navigation }: Props) {
       contentContainerStyle={{ padding: spacing?.md ?? 16, paddingBottom: 36 }}>
       <Text style={[styles.title, { color: colors.onBackground }]}>Settings</Text>
 
+      {sectionHeader('Account & Cloud Sync', 'person-circle-outline')}
+      <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+        {user ? (
+          <>
+            {user.photoURL ? (
+              <Image source={{ uri: user.photoURL }} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatarFallback, { backgroundColor: colors.primaryContainer }]}>
+                <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 16 }}>
+                  {(user.displayName ?? user.email ?? 'U').slice(0, 1).toUpperCase()}
+                </Text>
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowLabel, { color: colors.onSurface }]} numberOfLines={1}>
+                {user.displayName || 'Google User'}
+              </Text>
+              <Text style={[styles.rowHint, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                {user.email ?? 'Firestore sync active (Free tier)'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleSignOut}
+              disabled={authBusy}
+              style={[styles.authBtn, { borderColor: colors.border }]}>
+              {authBusy ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Text style={{ color: colors.error, fontWeight: '700', fontSize: 13 }}>Sign out</Text>
+              )}
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={[styles.rowLabel, { color: colors.onSurface }]}>Sign in with Google</Text>
+              <Text style={[styles.rowHint, { color: colors.onSurfaceVariant }]}>
+                Sync conversion history & profile with Firebase Firestore (free tier).
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleGoogleSignIn}
+              disabled={authBusy || (Platform.OS !== 'web' && !googleRequest)}
+              style={[styles.googleBtn, { backgroundColor: colors.primary }]}>
+              {authBusy ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <Ionicons name="logo-google" size={16} color="#FFFFFF" />
+                  <Text style={styles.googleBtnText}>Sign in</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
+
       {sectionHeader('Theme', 'color-palette-outline')}
       {chips(THEMES, themeMode, (id) => update({ theme: id, themeMode: id }))}
 
@@ -156,8 +298,8 @@ export default function SettingsScreen({ navigation }: Props) {
         undefined,
         <Switch value={cloudOptIn} onValueChange={(v) => update({ cloudConversionEnabled: v })} />,
       )}
-      {row('Privacy policy', 'How your documents and data are handled', () => setModal('privacy'))}
-      {row('Terms and conditions', undefined, () => setModal('terms'))}
+      {row('Privacy policy', PRIVACY_POLICY_URL, () => void openLegalUrl('privacy'))}
+      {row('Terms and conditions', TERMS_URL, () => void openLegalUrl('terms'))}
       {row('Premium — ad-free', isPremium ? 'Premium is active. Thank you!' : 'Remove ads and unlock higher limits', () => navigation.navigate('Premium'))}
 
       {sectionHeader('Support', 'help-circle-outline')}
@@ -210,4 +352,32 @@ const styles = StyleSheet.create({
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   modalTitle: { fontSize: 20, fontWeight: '800' },
   modalBody: { fontSize: 15, lineHeight: 24 },
+  avatar: { width: 42, height: 42, borderRadius: 21, marginRight: 12 },
+  avatarFallback: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  authBtn: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  googleBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
 });

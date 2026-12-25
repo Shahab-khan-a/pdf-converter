@@ -13,15 +13,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { PDFDocument } from 'pdf-lib';
 import { ConversionError } from './errors';
-import {
-  deleteWebOutputFile,
-  ensureOutputDir,
-  getFileSize,
-  getOutputDir,
-  listWebOutputFiles,
-  readFileAsBytes,
-  renameWebOutputFile,
-} from './pdfIo';
+import { base64ToUint8Array, deleteWebOutputFile, ensureOutputDir, getFileSize, getOutputDir, listWebOutputFiles, readFileAsBytes, renameWebOutputFile, uint8ArrayToBase64 } from './pdfIo';
 import { formatBytes } from '../utils/format';
 
 export { formatBytes };
@@ -219,13 +211,16 @@ export async function listRecentFiles(): Promise<RecentFile[]> {
  * lives in the app's Documents folder, which is visible in Files.
  * Returns the URI of the saved copy.
  */
-async function triggerWebDownload(uri: string, fileName: string): Promise<void> {
-  const bytes = await readFileAsBytes(uri);
-  // Copy into a dedicated Uint8Array so Blob gets exact byte bounds (not a larger backing buffer).
+function bytesToExactBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
+  return copy.buffer;
+}
+
+async function triggerWebDownload(uri: string, fileName: string): Promise<void> {
+  const bytes = await readFileAsBytes(uri);
   const safeName = fileName.trim() || 'converted-file';
-  const blob = new Blob([copy.buffer], { type: mimeTypeForName(safeName) });
+  const blob = new Blob([bytesToExactBuffer(bytes)], { type: mimeTypeForName(safeName) });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -238,8 +233,166 @@ async function triggerWebDownload(uri: string, fileName: string): Promise<void> 
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Open a browser-viewable file (PDF, image, text) in a new preview tab. */
+async function triggerWebPreviewTab(uri: string, fileName: string): Promise<boolean> {
+  const bytes = await readFileAsBytes(uri);
+  const safeName = fileName.trim() || 'file';
+  const blob = new Blob([bytesToExactBuffer(bytes)], { type: mimeTypeForName(safeName) });
+  const url = URL.createObjectURL(blob);
+  const opened = typeof window !== 'undefined' ? window.open(url, '_blank', 'noopener,noreferrer') : null;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return Boolean(opened);
+}
+
+export interface DocxPreviewContent {
+  paragraphs: string[];
+  images: string[];
+}
+
+async function inflateZipEntry(data: Uint8Array, method: number): Promise<Uint8Array | null> {
+  if (method === 0) return data;
+  if (method === 8 && typeof DecompressionStream !== 'undefined') {
+    try {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      const copy = bytesToExactBuffer(data);
+      await writer.write(new Uint8Array(copy));
+      await writer.close();
+      const buf = await new Response(ds.readable).arrayBuffer();
+      return new Uint8Array(buf);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Lightweight browser-safe DOCX reader using Central Directory headers +
+ * DecompressionStream('deflate-raw') so "Open in Word" can preview DOCX
+ * text and embedded images directly on Web instead of duplicating "Save".
+ */
+export async function extractDocxPreview(uri: string): Promise<DocxPreviewContent> {
+  const bytes = await readFileAsBytes(uri);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  // Locate End of Central Directory (PK\x05\x06).
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (
+      bytes[i] === 0x50 &&
+      bytes[i + 1] === 0x4b &&
+      bytes[i + 2] === 0x05 &&
+      bytes[i + 3] === 0x06
+    ) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return { paragraphs: [], images: [] };
+
+  const cdCount = view.getUint16(eocdOffset + 10, true);
+  let cdOffset = view.getUint32(eocdOffset + 16, true);
+  const decoder = new TextDecoder('utf-8');
+  let documentXml = '';
+  const images: string[] = [];
+
+  for (let i = 0; i < cdCount && cdOffset + 46 <= bytes.length; i++) {
+    if (
+      bytes[cdOffset] !== 0x50 ||
+      bytes[cdOffset + 1] !== 0x4b ||
+      bytes[cdOffset + 2] !== 0x01 ||
+      bytes[cdOffset + 3] !== 0x02
+    ) {
+      break;
+    }
+    const method = view.getUint16(cdOffset + 10, true);
+    const compressedSize = view.getUint32(cdOffset + 20, true);
+    const nameLen = view.getUint16(cdOffset + 28, true);
+    const extraLen = view.getUint16(cdOffset + 30, true);
+    const commentLen = view.getUint16(cdOffset + 32, true);
+    const localHeaderOffset = view.getUint32(cdOffset + 42, true);
+    const entryName = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+
+    if (entryName !== 'word/document.xml' && !entryName.startsWith('word/media/')) {
+      continue;
+    }
+    if (localHeaderOffset + 30 > bytes.length) continue;
+    const lhNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lhExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
+    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+    const inflated = await inflateZipEntry(compressed, method);
+    if (!inflated) continue;
+
+    if (entryName === 'word/document.xml') {
+      documentXml = decoder.decode(inflated);
+    } else if (entryName.startsWith('word/media/')) {
+      const lower = entryName.toLowerCase();
+      const mime = lower.endsWith('.jpg') || lower.endsWith('.jpeg') ? 'image/jpeg' : 'image/png';
+      images.push(`data:${mime};base64,${uint8ArrayToBase64(inflated)}`);
+    }
+  }
+
+  const paragraphs: string[] = [];
+  if (documentXml) {
+    const pMatches = documentXml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) ?? [];
+    for (const pXml of pMatches) {
+      const texts: string[] = [];
+      const tRegex = /<w:t[^>]*>([\s\S]*?)<\/w:t>/g;
+      let m: RegExpExecArray | null;
+      while ((m = tRegex.exec(pXml)) !== null) {
+        texts.push(
+          m[1]
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&apos;/g, "'"),
+        );
+      }
+      const line = texts.join('').trim();
+      if (line) paragraphs.push(line);
+    }
+  }
+
+  return { paragraphs, images };
+}
+
 export async function saveToDownloads(uri: string, fileName: string): Promise<string> {
   if (Platform.OS === 'web') {
+    const picker =
+      typeof window !== 'undefined'
+        ? (window as unknown as {
+            showSaveFilePicker?: (opts: unknown) => Promise<{
+              createWritable: () => Promise<{
+                write: (data: Blob) => Promise<void>;
+                close: () => Promise<void>;
+              }>;
+              name?: string;
+            }>;
+          }).showSaveFilePicker
+        : undefined;
+    if (typeof picker === 'function') {
+      try {
+        const bytes = await readFileAsBytes(uri);
+        const ext = fileName.includes('.') ? `.${fileName.split('.').pop()}` : '';
+        const handle = await picker({
+          suggestedName: fileName,
+          types: ext
+            ? [{ description: 'Document', accept: { [mimeTypeForName(fileName)]: [ext] } }]
+            : undefined,
+        });
+        const writable = await handle.createWritable();
+        await writable.write(new Blob([bytesToExactBuffer(bytes)], { type: mimeTypeForName(fileName) }));
+        await writable.close();
+        return handle.name ?? fileName;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return '';
+        // Fall through to standard browser download if File System Access fails.
+      }
+    }
     await triggerWebDownload(uri, fileName);
     return fileName;
   }
@@ -272,20 +425,35 @@ export async function saveToDownloads(uri: string, fileName: string): Promise<st
   return uri;
 }
 
-/** Share a file (WhatsApp, Gmail, Drive…). Throws if sharing is unavailable. */
+export type WebShareResult = 'shared' | 'cancelled' | 'unsupported';
+
+/** Share a file (WhatsApp, Gmail, Drive…). Uses Web Share API on Web when supported. */
 export async function shareFile(
   uri: string,
   mimeTypeOrName?: string,
   dialogTitle = 'Share file',
-): Promise<void> {
+): Promise<WebShareResult | void> {
   const isMime = Boolean(mimeTypeOrName && mimeTypeOrName.includes('/'));
   if (Platform.OS === 'web') {
     const fileName =
       !isMime && mimeTypeOrName
         ? mimeTypeOrName
         : decodeURIComponent(uri.split('/').pop() ?? 'converted-file');
-    await triggerWebDownload(uri, fileName);
-    return;
+    const mime = isMime ? mimeTypeOrName! : mimeTypeForName(fileName);
+    const bytes = await readFileAsBytes(uri);
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    if (nav && typeof nav.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const fileObj = new File([bytesToExactBuffer(bytes)], fileName, { type: mime });
+        if (!nav.canShare || nav.canShare({ files: [fileObj] })) {
+          await nav.share({ files: [fileObj], title: fileName });
+          return 'shared';
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return 'cancelled';
+      }
+    }
+    return 'unsupported';
   }
   const available = await Sharing.isAvailableAsync();
   if (!available) {
@@ -300,12 +468,44 @@ export async function shareFile(
 }
 
 /**
- * Open a file with the system chooser (Word, Drive, Files…).
- * Expo has no separate "open" API; shareAsync with the right MIME type
- * presents the same app chooser, which is how users open the result.
+ * Open a file for viewing:
+ * - On Web: opens PDF/image/text in a new browser preview tab; returns 'preview-docx'
+ *   for Office files so the UI can show an in-app preview instead of downloading.
+ * - On Native: presents the system "Open with" app chooser.
  */
-export async function openFile(uri: string): Promise<void> {
-  await shareFile(uri, mimeTypeForName(uri), 'Open with');
+export async function openFile(
+  uri: string,
+  fileName?: string,
+): Promise<'opened' | 'preview-docx' | void> {
+  if (Platform.OS === 'web') {
+    const name = fileName || decodeURIComponent(uri.split('/').pop() ?? 'converted-file');
+    const lower = name.toLowerCase();
+    if (
+      lower.endsWith('.pdf') ||
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.txt') ||
+      lower.endsWith('.csv')
+    ) {
+      const ok = await triggerWebPreviewTab(uri, name);
+      if (ok) return 'opened';
+      await triggerWebDownload(uri, name);
+      return 'opened';
+    }
+    return 'preview-docx';
+  }
+  const resolvedName = fileName || uri;
+  const available = await Sharing.isAvailableAsync();
+  if (!available) {
+    throw new ConversionError('UNSUPPORTED', 'Opening files is not available on this device.');
+  }
+  const mime = mimeTypeForName(resolvedName);
+  await Sharing.shareAsync(uri, {
+    mimeType: mime,
+    dialogTitle: 'Open with',
+    UTI: mime === 'application/pdf' ? 'com.adobe.pdf' : undefined,
+  });
 }
 
 export async function renameFile(uri: string, newName: string): Promise<string> {

@@ -47,6 +47,7 @@ import {
   WidthType,
 } from 'docx';
 import { pdfjsLib } from './pdfjs';
+import { pdfImageToDocxMedia, type DocxImageMedia } from './imageEncode';
 import { ConversionError } from './errors';
 import {
   ensureOutputDir,
@@ -165,50 +166,97 @@ interface PageContent {
   width: number;
   height: number;
   lines: TextLine[];
-  images: Array<{ data: Uint8Array; width: number; height: number }>;
+  images: DocxImageMedia[];
 }
 
-function groupItemsIntoLines(items: TextItem[]): TextLine[] {
+function cleanPdfTextRun(raw: string): string {
+  // Strip Private Use Area icon-font codepoints (Material Icons / FontAwesome ligature boxes).
+  return raw.replace(/[\uE000-\uF8FF]/g, '');
+}
+
+/**
+ * Split multi-column UI cards / layouts into sequential column chunks when
+ * items on the same y-row are separated by a wide gutter (>25% of page width),
+ * preventing unrelated columns from interleaving onto one line.
+ */
+function orderItemsByColumns(items: TextItem[], pageWidth: number): TextItem[][] {
   if (items.length === 0) return [];
-  const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
-  const lines: TextItem[][] = [];
-  for (const item of sorted) {
-    const tolerance = Math.max(3, item.fontSize * 0.3);
-    const line = lines.find((l) => Math.abs(l[0].y - item.y) <= tolerance);
-    if (line) line.push(item);
-    else lines.push([item]);
+  const xSorted = [...items].sort((a, b) => a.x - b.x);
+  const gutterThreshold = Math.max(40, pageWidth * 0.14);
+
+  // Check if a clean vertical gutter divides the page into distinct columns.
+  let splitX: number | null = null;
+  let maxGap = 0;
+  for (let i = 1; i < xSorted.length; i++) {
+    const prevEnd = xSorted[i - 1].x + xSorted[i - 1].width;
+    const gap = xSorted[i].x - prevEnd;
+    if (gap > maxGap && gap >= gutterThreshold) {
+      maxGap = gap;
+      splitX = (prevEnd + xSorted[i].x) / 2;
+    }
   }
-  return lines
-    .map((lineItems) => {
-      const ordered = [...lineItems].sort((a, b) => a.x - b.x);
-      // Re-insert a space when two items are far apart horizontally.
-      let text = '';
-      for (let i = 0; i < ordered.length; i++) {
-        if (i > 0) {
-          const prev = ordered[i - 1];
-          const gap = ordered[i].x - (prev.x + prev.width);
-          if (gap > Math.max(2, prev.fontSize * 0.25) && !text.endsWith(' ')) text += ' ';
+
+  if (splitX !== null) {
+    const left = items.filter((it) => it.x + it.width * 0.5 < splitX!);
+    const right = items.filter((it) => it.x + it.width * 0.5 >= splitX!);
+    if (left.length >= 3 && right.length >= 3) {
+      return [...orderItemsByColumns(left, pageWidth), ...orderItemsByColumns(right, pageWidth)];
+    }
+  }
+  return [items];
+}
+
+function groupItemsIntoLines(items: TextItem[], pageWidth = 612): TextLine[] {
+  if (items.length === 0) return [];
+  const regions = orderItemsByColumns(items, pageWidth);
+  const result: TextLine[] = [];
+
+  for (const region of regions) {
+    const sorted = [...region].sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines: TextItem[][] = [];
+    for (const item of sorted) {
+      const tolerance = Math.max(3, item.fontSize * 0.3);
+      const line = lines.find((l) => Math.abs(l[0].y - item.y) <= tolerance);
+      if (line) line.push(item);
+      else lines.push([item]);
+    }
+    const regionLines = lines
+      .map((lineItems) => {
+        const ordered = [...lineItems].sort((a, b) => a.x - b.x);
+        // Re-insert a space when two items are far apart horizontally.
+        let text = '';
+        for (let i = 0; i < ordered.length; i++) {
+          if (i > 0) {
+            const prev = ordered[i - 1];
+            const gap = ordered[i].x - (prev.x + prev.width);
+            if (gap > Math.max(2, prev.fontSize * 0.25) && !text.endsWith(' ')) text += ' ';
+          }
+          text += ordered[i].str;
         }
-        text += ordered[i].str;
-      }
-      const first = ordered[0];
-      return {
-        items: ordered,
-        text: text.replace(/\s+/g, ' ').trim(),
-        y: first.y,
-        x: first.x,
-        fontSize: first.fontSize,
-        fontName: first.fontName,
-      };
-    })
-    .filter((l) => l.text.length > 0)
-    .sort((a, b) => b.y - a.y);
+        const first = ordered[0];
+        return {
+          items: ordered,
+          text: text.replace(/\s+/g, ' ').trim(),
+          y: first.y,
+          x: first.x,
+          fontSize: first.fontSize,
+          fontName: first.fontName,
+        };
+      })
+      .filter((l) => l.text.length > 0)
+      .sort((a, b) => b.y - a.y);
+
+    result.push(...regionLines);
+  }
+  return result;
 }
 
 /** Median font size of a page — the baseline for heading detection. */
 function medianFontSize(lines: TextLine[]): number {
   if (lines.length === 0) return 11;
-  const sizes = lines.map((l) => l.fontSize).sort((a, b) => a - b);
+  const normal = lines.filter((l) => l.fontSize >= 7.5).map((l) => l.fontSize);
+  const pool = normal.length >= 3 ? normal : lines.map((l) => l.fontSize);
+  const sizes = pool.sort((a, b) => a - b);
   return sizes[Math.floor(sizes.length / 2)] || 11;
 }
 
@@ -270,20 +318,36 @@ function splitLineIntoCells(line: TextLine): string[] {
 async function extractPageImages(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   page: any,
-): Promise<Array<{ data: Uint8Array; width: number; height: number }>> {
+): Promise<DocxImageMedia[]> {
   try {
     const opList = await page.getOperatorList();
     const OPS = pdfjsLib.OPS;
-    const names: string[] = [];
+    const namedOps = new Set(
+      [OPS.paintImageXObject, OPS.paintImageXObjectRepeat].filter(
+        (v): v is number => typeof v === 'number',
+      ),
+    );
+    const seenNames = new Set<string>();
+    const images: DocxImageMedia[] = [];
+
     for (let i = 0; i < opList.fnArray.length; i++) {
-      if (opList.fnArray[i] === OPS.paintImageXObject) {
-        const name = opList.argsArray[i]?.[0];
-        if (typeof name === 'string' && !names.includes(name)) names.push(name);
+      const fn = opList.fnArray[i];
+      if (fn === OPS.paintInlineImageXObject) {
+        const inlineImg = opList.argsArray[i]?.[0];
+        const media = pdfImageToDocxMedia(inlineImg);
+        if (media && media.width > 4 && media.height > 4) {
+          images.push(media);
+        }
+        continue;
       }
-    }
-    const images: Array<{ data: Uint8Array; width: number; height: number }> = [];
-    for (const name of names) {
+
+      if (!namedOps.has(fn)) continue;
+      const name = opList.argsArray[i]?.[0];
+      if (typeof name !== 'string' || seenNames.has(name)) continue;
+      seenNames.add(name);
+
       try {
+        const store = name.startsWith('g_') ? page.commonObjs : page.objs;
         const img = await new Promise<unknown>((resolve) => {
           let done = false;
           const finish = (value: unknown) => {
@@ -293,26 +357,19 @@ async function extractPageImages(
             }
           };
           try {
-            page.objs.get(name, (obj: unknown) => finish(obj));
+            if (store?.has?.(name)) {
+              finish(store.get(name));
+              return;
+            }
+            store?.get?.(name, (obj: unknown) => finish(obj));
           } catch {
             finish(null);
           }
           setTimeout(() => finish(null), 1500);
         });
-        // pdfjs returns a PDFImage / bitmap-like object in web builds.
-        // In React Native there is no canvas to re-encode it, so only
-        // already-encoded image bytes can be used; anything else is skipped.
-        const candidate = img as { data?: Uint8Array; width?: number; height?: number } | null;
-        if (
-          candidate?.data instanceof Uint8Array &&
-          candidate.data.length > 100 &&
-          (candidate.data[0] === 0xff || candidate.data[0] === 0x89)
-        ) {
-          images.push({
-            data: candidate.data,
-            width: candidate.width ?? 0,
-            height: candidate.height ?? 0,
-          });
+        const media = pdfImageToDocxMedia(img);
+        if (media && media.width > 4 && media.height > 4) {
+          images.push(media);
         }
       } catch {
         // One bad image must not fail the whole conversion.
@@ -462,19 +519,21 @@ function buildDocument(pages: PageContent[], settings: ConversionSettings): Docu
     if (settings.includeImages !== false && page.images.length > 0) {
       for (const img of page.images) {
         try {
-          const width = img.width > 0 ? Math.min(600, img.width) : 500;
+          const maxDocWidth = 560;
+          const width = img.width > 0 ? Math.min(maxDocWidth, img.width) : 450;
           const height =
             img.width > 0 && img.height > 0
-              ? Math.round((width * img.height) / img.width)
+              ? Math.max(1, Math.round((width * img.height) / img.width))
               : 300;
           children.push(
             new Paragraph({
               alignment: AlignmentType.CENTER,
+              spacing: { before: 80, after: 120 },
               children: [
                 new ImageRun({
                   data: img.data,
                   transformation: { width, height },
-                  type: 'png',
+                  type: img.type,
                 } as any),
               ],
             }),
@@ -577,9 +636,10 @@ export async function convertPdfToDocx(
   const selected = parsePageSelection(settings.pages, totalPages);
   const pageNumbers = [...selected].sort((a, b) => a - b);
 
-  // Extract text page by page. Progress = pages actually processed.
+  // Extract text and images page by page. Progress = pages actually processed.
   const pages: PageContent[] = [];
   let totalTextChars = 0;
+  let totalImages = 0;
   for (let idx = 0; idx < pageNumbers.length; idx++) {
     const pageNumber = pageNumbers[idx];
     emit(5 + (80 * idx) / pageNumbers.length, 'Extracting text', pageNumber, totalPages);
@@ -598,21 +658,37 @@ export async function convertPdfToDocx(
         height?: number;
         fontName?: string;
       };
-      if (!item.str || !item.transform || item.str.trim().length === 0) continue;
+      if (!item.str || !item.transform) continue;
+      const cleaned = cleanPdfTextRun(item.str);
+      if (cleaned.trim().length === 0) continue;
       const fontSize = Math.abs(item.transform[3] || item.height || 11);
+      const x = item.transform[4] ?? 0;
+      const y = item.transform[5] ?? 0;
+      // Skip duplicate overprinted text runs at the exact same position.
+      if (
+        items.some(
+          (prev) =>
+            prev.str === cleaned &&
+            Math.abs(prev.x - x) < 1 &&
+            Math.abs(prev.y - y) < 1,
+        )
+      ) {
+        continue;
+      }
       items.push({
-        str: item.str,
-        x: item.transform[4] ?? 0,
-        y: item.transform[5] ?? 0,
+        str: cleaned,
+        x,
+        y,
         width: item.width ?? 0,
         fontSize,
         fontName: item.fontName ?? '',
       });
     }
-    const lines = groupItemsIntoLines(items);
+    const lines = groupItemsIntoLines(items, viewport.width);
     totalTextChars += lines.reduce((sum, l) => sum + l.text.length, 0);
     const images =
       settings.includeImages !== false ? await extractPageImages(page) : [];
+    totalImages += images.length;
     pages.push({
       pageNumber,
       width: viewport.width,
@@ -622,7 +698,7 @@ export async function convertPdfToDocx(
     });
   }
 
-  if (totalTextChars === 0) {
+  if (totalTextChars === 0 && totalImages === 0) {
     throw new ConversionError(
       'NO_TEXT_OCR_NEEDED',
       'No selectable text was found in the selected pages. This looks like a scanned PDF.',

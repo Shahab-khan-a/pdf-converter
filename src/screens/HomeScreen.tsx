@@ -15,6 +15,7 @@ import ToolCard from '../components/ToolCard';
 import FileRow from '../components/FileRow';
 import {
   AppLogoBadge,
+  PdfMiniDoc,
   RocketIllustration,
   type MockupToolKind,
 } from '../components/DocIllustration';
@@ -159,22 +160,57 @@ export default function HomeScreen({ navigation }: Props) {
           </View>
         </TouchableOpacity>
 
-        {/* Direct PDF Editor Quick Action */}
+        {/* Direct PDF Editor Featured Card */}
         <TouchableOpacity
           onPress={() => openTool('edit-pdf')}
-          activeOpacity={0.9}
-          style={[styles.editBanner, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}
+          activeOpacity={0.92}
+          style={[
+            styles.editBanner,
+            { backgroundColor: isDark ? '#162844' : '#0F2B5B' },
+            shadows.medium,
+          ]}
           accessibilityRole="button">
-          <View style={[styles.editIconWrap, { backgroundColor: colors.primaryContainer }]}>
-            <Ionicons name="create-outline" size={22} color={colors.primary} />
+          <View style={styles.editGlowOne} />
+          <View style={styles.editGlowTwo} />
+
+          <View style={styles.editVisual}>
+            <PdfMiniDoc size="md" />
+            <View style={[styles.editPenBadge, shadows.small]}>
+              <Ionicons name="pencil" size={14} color="#FFFFFF" />
+            </View>
           </View>
-          <View style={styles.speedTextWrap}>
-            <Text style={[styles.editTitle, { color: colors.onSurface }]}>Edit PDF Directly</Text>
-            <Text style={[styles.editSub, { color: colors.onSurfaceVariant }]}>
-              Add text, highlight & sign any PDF page
+
+          <View style={styles.editBody}>
+            <View style={styles.editTopRow}>
+              <Text style={styles.editTitle}>Edit PDF Directly</Text>
+              <View style={styles.editNewPill}>
+                <Text style={styles.editNewText}>NEW</Text>
+              </View>
+            </View>
+            <Text style={styles.editSub}>
+              Click any text to edit, highlight or sign pages
             </Text>
+            <View style={styles.editChipsRow}>
+              {[
+                { label: 'Text', icon: 'text-outline' },
+                { label: 'Highlight', icon: 'color-wand-outline' },
+                { label: 'Sign', icon: 'create-outline' },
+              ].map((chip) => (
+                <View key={chip.label} style={styles.editChip}>
+                  <Ionicons
+                    name={chip.icon as React.ComponentProps<typeof Ionicons>['name']}
+                    size={11}
+                    color="#BFDBFE"
+                  />
+                  <Text style={styles.editChipText}>{chip.label}</Text>
+                </View>
+              ))}
+            </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+
+          <View style={[styles.editCtaCircle, shadows.small]}>
+            <Ionicons name="arrow-forward" size={16} color="#0F2B5B" />
+          </View>
         </TouchableOpacity>
 
         {/* Tools Header */}
@@ -395,19 +431,111 @@ const styles = StyleSheet.create({
   editBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 14,
+    borderRadius: 22,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
     marginTop: 14,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  editIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+  editGlowOne: {
+    position: 'absolute',
+    right: -24,
+    top: -28,
+    width: 116,
+    height: 116,
+    borderRadius: 58,
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+  },
+  editGlowTwo: {
+    position: 'absolute',
+    left: -18,
+    bottom: -34,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: 'rgba(219, 0, 1, 0.16)',
+  },
+  editVisual: {
+    width: 56,
+    height: 60,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 14,
+    position: 'relative',
   },
-  editTitle: { fontSize: 15.5, fontWeight: '700' },
-  editSub: { fontSize: 12.5, marginTop: 2 },
+  editPenBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: 2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#2563EB',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editBody: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  editTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  editTitle: {
+    color: '#FFFFFF',
+    fontSize: 16.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  editNewPill: {
+    backgroundColor: '#2563EB',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  editNewText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  editSub: {
+    color: 'rgba(255, 255, 255, 0.82)',
+    fontSize: 12.5,
+    marginTop: 4,
+    lineHeight: 17,
+  },
+  editChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 10,
+  },
+  editChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  editChipText: {
+    color: '#E0EAFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  editCtaCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

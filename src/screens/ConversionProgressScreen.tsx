@@ -15,6 +15,7 @@ import { getFileSize } from '../services/pdfIo';
 import * as pdfTools from '../services/pdfTools';
 import * as ocr from '../services/ocr';
 import * as queue from '../services/conversionQueue';
+import { trackAnalyticsEvent } from '../services/firebase';
 import type { ConversionSettings, PickedFile, ToolId } from '../types';
 
 type Props = { navigation: any; route: any };
@@ -117,6 +118,10 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
           code: 'INVALID_INPUT',
         });
       }
+      void trackAnalyticsEvent('conversion_start', {
+        tool,
+        mode: settings?.mode ?? 'editable',
+      });
       let result: RunResult | null = null;
       const t = tool as string;
 
@@ -207,6 +212,11 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         appendLog('History save warning (non-fatal)', String((histErr as Error)?.message ?? histErr));
       }
       const completeResult = historyItem ?? { id: `${Date.now()}`, sourceName: input.name ?? 'Document', outputName: (result as any).fileName ?? (result as any).name ?? 'Converted file', outputUri: result.uri, tool: t, mode: settings.mode ?? 'editable', size: (result as any).fileSize ?? (result as any).size ?? 0, createdAt: Date.now(), status: 'completed' };
+      void trackAnalyticsEvent('conversion_complete', {
+        tool: t,
+        mode: settings?.mode ?? 'editable',
+        size: completeResult.size ?? 0,
+      });
       appendLog('Navigating to ConversionComplete', { outputName: completeResult.outputName });
       navigation.replace('ConversionComplete', { result: completeResult });
     } catch (e: any) {
@@ -225,6 +235,10 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         stack: typeof e?.stack === 'string' ? e.stack.split('\n').slice(0, 4).join(' | ') : undefined,
       };
       console.error('[ConversionProgress] Conversion failed:', e);
+      void trackAnalyticsEvent('conversion_error', {
+        tool: tool as string,
+        code: errDetail.code,
+      });
       appendLog(`FAILED (${errDetail.code})`, errDetail);
       setError({ code: errDetail.code, message: errDetail.message });
     }

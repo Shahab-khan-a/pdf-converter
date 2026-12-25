@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StatusBar } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 
 import AppNavigator from './src/navigation/AppNavigator';
 import ErrorBoundary from './src/components/ErrorBoundary';
-import { HistoryProvider, SettingsProvider } from './src/store/AppContext';
+import { AuthProvider, HistoryProvider, SettingsProvider } from './src/store/AppContext';
+import { trackAnalyticsEvent } from './src/services/firebase';
 import { useTheme } from './src/theme';
 
 /**
@@ -40,13 +41,19 @@ function AppContent(): React.JSX.Element {
 }
 
 export default function App(): React.JSX.Element {
+  useEffect(() => {
+    void trackAnalyticsEvent('app_open');
+  }, []);
+
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <SettingsProvider>
-        <HistoryProvider>
-          <AppContent />
-        </HistoryProvider>
-      </SettingsProvider>
+      <AuthProvider>
+        <SettingsProvider>
+          <HistoryProvider>
+            <AppContent />
+          </HistoryProvider>
+        </SettingsProvider>
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

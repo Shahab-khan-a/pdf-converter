@@ -6,6 +6,7 @@
         "foregroundImage": "./assets/adaptive-icon.png"
       },
       "package": "com.smartdoc.pdf2word",
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE"
