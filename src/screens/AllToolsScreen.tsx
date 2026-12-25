@@ -1,5 +1,5 @@
-// AllToolsScreen — the full catalogue of 20 tools, grouped:
-// Conversion (10) / Advanced PDF (10) / OCR (3), with live search & category filter.
+// AllToolsScreen — catalogue of tools, grouped:
+// Conversion (10) / Advanced PDF (1) / OCR (3), with live search & category filter.
 // Tapping a tool navigates to FilePicker with { tool }.
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -43,16 +43,6 @@ const GROUPS: { heading: string; accentType: 'word' | 'pdf' | 'ocr'; tools: Tool
     accentType: 'pdf',
     tools: [
       { id: 'edit-pdf', title: 'Edit PDF', subtitle: 'Add text, highlight & sign directly', icon: 'create-outline', accent: 'word' },
-      { id: 'merge-pdf', title: 'Merge PDF', subtitle: 'Combine PDFs into one', icon: 'git-merge-outline', accent: 'pdf', illustration: 'merge-pdf' },
-      { id: 'split-pdf', title: 'Split PDF', subtitle: 'Split by page ranges', icon: 'cut-outline', accent: 'pdf', illustration: 'split-pdf' },
-      { id: 'compress-pdf', title: 'Compress PDF', subtitle: 'Smaller file, same content', icon: 'contract-outline', accent: 'pdf', illustration: 'compress-pdf' },
-      { id: 'rotate-pdf', title: 'Rotate PDF', subtitle: 'Rotate pages 90° / 180° / 270°', icon: 'refresh-outline', accent: 'pdf', illustration: 'rotate-pdf' },
-      { id: 'extract-pages', title: 'Extract Pages', subtitle: 'Pull pages into a new PDF', icon: 'copy-outline', accent: 'pdf', illustration: 'extract-pages' },
-      { id: 'delete-pages', title: 'Delete Pages', subtitle: 'Remove unwanted pages', icon: 'trash-outline', accent: 'pdf', illustration: 'delete-pages' },
-      { id: 'reorder-pages', title: 'Reorder Pages', subtitle: 'Rearrange page order', icon: 'reorder-four-outline', accent: 'pdf', illustration: 'reorder-pages' },
-      { id: 'protect-pdf', title: 'Protect PDF', subtitle: 'Add a password', icon: 'lock-closed-outline', accent: 'pdf', illustration: 'protect-pdf' },
-      { id: 'unlock-pdf', title: 'Unlock PDF', subtitle: 'Remove password (if authorised)', icon: 'lock-open-outline', accent: 'pdf', illustration: 'unlock-pdf' },
-      { id: 'watermark-pdf', title: 'Add Watermark', subtitle: 'Stamp text on every page', icon: 'water-outline', accent: 'pdf', illustration: 'watermark-pdf' },
     ],
   },
   {
@@ -92,7 +82,7 @@ export default function AllToolsScreen({ navigation }: Props) {
       contentContainerStyle={{ padding: spacing?.md ?? 16, paddingBottom: 36 }}>
       <Text style={[styles.title, { color: colors.onBackground }]}>All tools</Text>
       <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
-        20+ tools — conversion, PDF editing and OCR.
+        Conversion, PDF editing and OCR tools.
       </Text>
 
       <View

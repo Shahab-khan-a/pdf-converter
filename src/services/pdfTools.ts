@@ -35,6 +35,7 @@ import { PDFDocument, PDFPage, degrees, rgb, StandardFonts } from 'pdf-lib';
 import { pdfjsLib } from './pdfjs';
 import { ConversionError } from './errors';
 import {
+  base64ToUint8Array,
   createZipStore,
   ensureOutputDir,
   getFileSize,
@@ -49,6 +50,13 @@ import {
 } from './pdfIo';
 import { parsePageSelection } from './pdfToWord';
 import { renderPageToImage, setCanvasFactory } from './ocr';
+import {
+  buildPptxBytes,
+  convertDocxBytesToPdfBytes,
+  convertPptxBytesToPdfBytes,
+  detectOfficeKind,
+  type PptxSlideInput,
+} from './officeToPdf';
 import {
   convertPdfToPptxViaBackend,
   convertWordToPdfViaBackend,
@@ -388,28 +396,61 @@ export async function unlockPdf(
 /* Images                                                              */
 /* ------------------------------------------------------------------ */
 
+function isPngBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 4 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  );
+}
+
+function isJpegBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  );
+}
+
+function safeImageLabel(uri: string, index: number): string {
+  if (uri.startsWith('data:') || uri.startsWith('blob:')) {
+    return `image #${index + 1}`;
+  }
+  return uri.split('/').pop() || `image #${index + 1}`;
+}
+
 export async function imagesToPdf(
   uris: string[],
   outputName = 'images',
 ): Promise<ToolOutput> {
   if (uris.length === 0) throw new ConversionError('INVALID_INPUT', 'Select at least one image.');
   const doc = await PDFDocument.create();
-  for (const uri of uris) {
+  for (let i = 0; i < uris.length; i++) {
+    const uri = uris[i];
     const bytes = await readFileAsBytes(uri);
-    const lower = uri.toLowerCase();
+    const label = safeImageLabel(uri, i);
     let image;
     let dims: { width: number; height: number };
     try {
-      if (lower.endsWith('.png')) {
+      if (isPngBytes(bytes)) {
         image = await doc.embedPng(bytes);
-      } else {
+      } else if (isJpegBytes(bytes)) {
         image = await doc.embedJpg(bytes);
+      } else {
+        throw new ConversionError(
+          'UNSUPPORTED',
+          `Could not read ${label}. Only JPG and PNG are supported.`,
+        );
       }
       dims = image.scale(1);
     } catch (err) {
+      if (err instanceof ConversionError) throw err;
       throw new ConversionError(
         'UNSUPPORTED',
-        `Could not read image ${uri.split('/').pop()}. Only JPG and PNG are supported.`,
+        `Could not read ${label}. Only JPG and PNG are supported.`,
         undefined,
         err,
       );
@@ -684,23 +725,24 @@ function buildXlsx(rows: string[][]): Uint8Array {
 }
 
 /* ------------------------------------------------------------------ */
-/* Word/PowerPoint <-> PDF (need LibreOffice — backend only)           */
+/* Word/PowerPoint <-> PDF                                             */
+/* Uses the optional cloud LibreOffice server when configured AND the  */
+/* user opted in via Settings. Otherwise runs real client-side OpenXML */
+/* conversion (officeToPdf.ts) — works offline and in the browser.     */
 /* ------------------------------------------------------------------ */
 
-/** Why Word → PDF cannot run on-device, and what to do instead. */
+/** Note explaining cloud LibreOffice vs. local OpenXML conversion. */
 export function wordToPdfNote(): string {
   return (
-    'Converting Word or PowerPoint files to PDF needs LibreOffice, which cannot run on a phone. ' +
-    'This app sends the file to the optional cloud conversion server (only with your consent in Settings) ' +
-    'where LibreOffice converts it, or you can open the file in Microsoft Word / Google Docs and use "Save as PDF". ' +
-    'No fake PDF is ever produced on-device.'
+    'For pixel-perfect Word or PowerPoint layout fidelity, enable the optional cloud conversion server (LibreOffice) in Settings. ' +
+    'Without a server, this app converts .docx and .pptx files directly on-device using their real XML structure and embedded images.'
   );
 }
 
 export function pdfToPptxNote(): string {
   return (
-    'PDF → PowerPoint needs a layout-aware conversion engine (LibreOffice / cloud service). ' +
-    'On-device, this app extracts the real text and images only; a full .pptx is produced by the optional cloud conversion server (only with your consent in Settings).'
+    'For fully editable slide layouts, enable the optional cloud conversion server (LibreOffice) in Settings. ' +
+    'Without a server, this app builds a real .pptx using rendered page images (when canvas is available) or extracted text boxes.'
   );
 }
 
@@ -709,31 +751,125 @@ export async function wordToPdf(
   inputName: string,
   options: { cloudConsent?: boolean; onProgress?: (p: number, s: string) => void } = {},
 ): Promise<ToolOutput> {
-  if (!isBackendConfigured()) {
-    throw new ConversionError('UNSUPPORTED_WITH_GUIDANCE', wordToPdfNote());
+  if (isBackendConfigured() && options.cloudConsent === true) {
+    const outUri = await convertWordToPdfViaBackend(uri, inputName, {
+      consent: true,
+      onProgress: options.onProgress,
+    });
+    const fileSize = await validateOutputFile(outUri, 'pdf');
+    return { uri: outUri, fileName: outUri.split('/').pop() ?? 'document.pdf', fileSize };
   }
-  const outUri = await convertWordToPdfViaBackend(uri, inputName, {
-    consent: options.cloudConsent ?? false,
-    onProgress: options.onProgress,
-  });
+
+  options.onProgress?.(2, 'Loading document');
+  const bytes = await readFileAsBytes(uri);
+  const kind = detectOfficeKind(bytes, inputName);
+  if (kind === 'legacy-doc' || kind === 'legacy-ppt') {
+    throw new ConversionError(
+      'UNSUPPORTED',
+      `Legacy binary ${kind === 'legacy-doc' ? '.doc' : '.ppt'} files cannot be converted locally. Please save the file as ${kind === 'legacy-doc' ? '.docx' : '.pptx'} (or enable the cloud LibreOffice server in Settings).`,
+    );
+  }
+  const pdfBytes =
+    kind === 'pptx'
+      ? await convertPptxBytesToPdfBytes(bytes, options.onProgress)
+      : await convertDocxBytesToPdfBytes(bytes, options.onProgress);
+
+  const fileName = await uniqueOutputName(stem(inputName), '.pdf');
+  await ensureOutputDir();
+  const outUri = outputPath(fileName);
+  await writeBytes(outUri, pdfBytes);
   const fileSize = await validateOutputFile(outUri, 'pdf');
-  return { uri: outUri, fileName: outUri.split('/').pop() ?? 'document.pdf', fileSize };
+  options.onProgress?.(100, 'Done');
+  return { uri: outUri, fileName, fileSize };
 }
 
 export async function pdfToPptx(
   uri: string,
   inputName: string,
-  options: { cloudConsent?: boolean; onProgress?: (p: number, s: string) => void } = {},
+  options: { cloudConsent?: boolean; pages?: string; onProgress?: (p: number, s: string) => void } = {},
 ): Promise<ToolOutput> {
-  if (!isBackendConfigured()) {
-    throw new ConversionError('UNSUPPORTED_WITH_GUIDANCE', pdfToPptxNote());
+  if (isBackendConfigured() && options.cloudConsent === true) {
+    const outUri = await convertPdfToPptxViaBackend(uri, inputName, {
+      consent: true,
+      onProgress: options.onProgress,
+    });
+    const fileSize = await validateOutputFile(outUri, 'pptx');
+    return { uri: outUri, fileName: outUri.split('/').pop() ?? 'presentation.pptx', fileSize };
   }
-  const outUri = await convertPdfToPptxViaBackend(uri, inputName, {
-    consent: options.cloudConsent ?? false,
-    onProgress: options.onProgress,
-  });
+
+  options.onProgress?.(5, 'Reading PDF');
+  const bytes = await readFileAsBytes(uri);
+  let pdf: pdfjsLib.PDFDocumentProxy;
+  try {
+    pdf = await pdfjsLib.getDocument({
+      data: bytes,
+      disableWorker: true,
+      isEvalSupported: false,
+      verbosity: 0,
+    } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]).promise;
+  } catch (err) {
+    throw new ConversionError('CORRUPT_PDF', 'Could not open this PDF.', undefined, err);
+  }
+
+  const total = pdf.numPages;
+  const pages = resolvePages(options.pages, total);
+  const slides: PptxSlideInput[] = [];
+
+  for (let idx = 0; idx < pages.length; idx++) {
+    const pageNumber = pages[idx];
+    options.onProgress?.(
+      10 + Math.round((80 * idx) / pages.length),
+      `Converting page ${pageNumber} of ${total} to slide`,
+    );
+    const page = await pdf.getPage(pageNumber);
+    const vp = page.getViewport({ scale: 1 });
+    const slide: PptxSlideInput = {
+      widthPt: vp.width || 720,
+      heightPt: vp.height || 540,
+    };
+
+    let rendered = false;
+    try {
+      const img = await renderPageToImage(page, 1.5, 'jpg');
+      const b64 = img.dataUrl.split(',')[1];
+      if (b64) {
+        slide.imageBytes = base64ToUint8Array(b64);
+        slide.imageExt = img.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
+        rendered = true;
+      }
+    } catch {
+      // No canvas available (e.g. Expo Go) — fall back to real editable text boxes.
+    }
+
+    if (!rendered) {
+      const content = await page.getTextContent();
+      const boxes: NonNullable<PptxSlideInput['textBoxes']> = [];
+      for (const raw of content.items) {
+        const it = raw as unknown as { str?: string; transform?: number[]; width?: number; height?: number };
+        const str = it.str?.trim();
+        if (!str || !it.transform) continue;
+        const fontSizePt = Math.max(8, Math.min(72, Math.abs(it.transform[3] || it.height || 12)));
+        const xPt = Math.max(0, it.transform[4] ?? 0);
+        const yFromBottom = it.transform[5] ?? 0;
+        const yPt = Math.max(0, slide.heightPt - yFromBottom - fontSizePt);
+        const wPt = Math.max(40, Math.min(slide.widthPt - xPt, (it.width ?? str.length * fontSizePt * 0.55) + 12));
+        boxes.push({ text: str, xPt, yPt, wPt, hPt: fontSizePt * 1.5, fontSizePt });
+      }
+      slide.textBoxes = boxes;
+    }
+
+    slides.push(slide);
+  }
+
+  options.onProgress?.(94, 'Packaging PowerPoint presentation');
+  const pptxBytes = buildPptxBytes(slides);
+  const fileName = await uniqueOutputName(stem(inputName), '.pptx');
+  await ensureOutputDir();
+  const outUri = outputPath(fileName);
+  await writeBytes(outUri, pptxBytes);
   const fileSize = await validateOutputFile(outUri, 'pptx');
-  return { uri: outUri, fileName: outUri.split('/').pop() ?? 'presentation.pptx', fileSize };
+  options.onProgress?.(100, 'Done');
+  return { uri: outUri, fileName, fileSize };
 }
 
 export function getBackendApiUrlForDisplay(): string | null {

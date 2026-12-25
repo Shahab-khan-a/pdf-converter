@@ -209,6 +209,10 @@ export async function renderPageToImage(
     canvas.height = Math.floor(viewport.height);
     const context = canvas.getContext('2d');
     if (!context) throw renderUnavailableError();
+    if (format === 'jpg') {
+      context.fillStyle = '#FFFFFF';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
     await page.render({ canvasContext: context, viewport }).promise;
     return {
       dataUrl: canvas.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png', 0.92),

@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
-import { useHistory } from '../store/AppContext';
+import { useHistory, useSettings } from '../store/AppContext';
 import PrimaryButton from '../components/PrimaryButton';
 import ProgressBar from '../components/ProgressBar';
 import { convertPdfToDocx } from '../services/pdfToWord';
@@ -25,6 +25,8 @@ type RunResult = { uri: string; name: string; size?: number; pageCount?: number 
 export default function ConversionProgressScreen({ navigation, route }: Props) {
   const { colors, spacing, shadows } = useTheme();
   const historyStore: any = useHistory?.() ?? {};
+  const settingsStore: any = useSettings?.() ?? {};
+  const appSettings = settingsStore.settings ?? settingsStore ?? {};
   const tool: ToolId = route?.params?.tool ?? 'pdf-to-word';
   const files: PickedFile[] = route?.params?.files ?? [];
   const settings: ConversionSettings = route?.params?.settings ?? ({} as ConversionSettings);
@@ -127,8 +129,8 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
 
       const lang = ((settings as any).language ?? (settings as any).ocrLanguage ?? 'en') as 'en' | 'ur' | 'ar';
       const outName = settings.outputName ?? input.name;
-      const isPremium = false;
-      const cloudConsent = false;
+      const isPremium = Boolean(appSettings?.isPremium ?? false);
+      const cloudConsent = Boolean(appSettings?.cloudConversionEnabled ?? false);
       let outputs: RunResult[] | null = null;
       if (t === 'pdf-to-word') {
         if (settings.mode === 'ocr') {
@@ -178,9 +180,13 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
       } else if (t === 'jpg-to-pdf' || t === 'png-to-pdf' || t === 'image-to-pdf') {
         outputs = [await (pdfTools as any).convertImagesToPdf(files.map((f: any) => f.uri), outName)];
       } else if (t === 'word-to-pdf' || t === 'pptx-to-pdf') {
-        outputs = [await (pdfTools as any).convertWordToPdf(input.uri, input.name, { cloudConsent })];
+        outputs = [
+          await (t === 'pptx-to-pdf'
+            ? (pdfTools as any).convertPptxToPdf(input.uri, input.name, { cloudConsent, onProgress })
+            : (pdfTools as any).convertWordToPdf(input.uri, input.name, { cloudConsent, onProgress })),
+        ];
       } else if (t === 'pdf-to-pptx') {
-        outputs = [await (pdfTools as any).convertPdfToPptx(input.uri, input.name, { cloudConsent })];
+        outputs = [await (pdfTools as any).convertPdfToPptx(input.uri, input.name, { cloudConsent, pages: settings.pages, onProgress })];
       } else {
         throw Object.assign(new Error(`The "${t}" tool is not available in this build yet.`), { code: 'TOOL_UNAVAILABLE' });
       }
@@ -200,25 +206,56 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
       (result as any).size = (result as any).size ?? sz;
       appendLog('Output validated', { size: (result as any).size });
       setRunning(false);
-      let historyItem: any = null;
+      const historyItems: any[] = [];
       try {
         const add = historyStore.addHistory ?? historyStore.addItem ?? historyStore.add;
         if (typeof add === 'function') {
           for (const o of allOutputs) {
-            historyItem = await add({ sourceName: input.name ?? 'Document', outputName: (o as any).fileName ?? (o as any).name ?? 'Converted file', outputUri: o.uri, tool: t, mode: settings.mode ?? 'editable', size: (o as any).fileSize ?? (o as any).size ?? 0, status: 'completed' });
+            const added = await add({
+              sourceName: input.name ?? 'Document',
+              outputName: (o as any).fileName ?? (o as any).name ?? 'Converted file',
+              outputUri: o.uri,
+              tool: t,
+              mode: settings.mode ?? 'editable',
+              size: (o as any).fileSize ?? (o as any).size ?? 0,
+              status: 'completed',
+            });
+            if (added) historyItems.push(added);
           }
         }
       } catch (histErr) {
         appendLog('History save warning (non-fatal)', String((histErr as Error)?.message ?? histErr));
       }
-      const completeResult = historyItem ?? { id: `${Date.now()}`, sourceName: input.name ?? 'Document', outputName: (result as any).fileName ?? (result as any).name ?? 'Converted file', outputUri: result.uri, tool: t, mode: settings.mode ?? 'editable', size: (result as any).fileSize ?? (result as any).size ?? 0, createdAt: Date.now(), status: 'completed' };
+      const allCompleteResults =
+        historyItems.length === allOutputs.length
+          ? historyItems
+          : allOutputs.map((o, idx) => ({
+              id: `${Date.now()}-${idx}`,
+              sourceName: input.name ?? 'Document',
+              outputName: (o as any).fileName ?? (o as any).name ?? 'Converted file',
+              outputUri: o.uri,
+              tool: t,
+              mode: settings.mode ?? 'editable',
+              size: (o as any).fileSize ?? (o as any).size ?? 0,
+              createdAt: Date.now(),
+              status: 'completed',
+            }));
+      const completeResult = allCompleteResults[0];
       void trackAnalyticsEvent('conversion_complete', {
         tool: t,
         mode: settings?.mode ?? 'editable',
         size: completeResult.size ?? 0,
+        outputCount: allCompleteResults.length,
       });
-      appendLog('Navigating to ConversionComplete', { outputName: completeResult.outputName });
-      navigation.replace('ConversionComplete', { result: completeResult });
+      appendLog('Navigating to ConversionComplete', {
+        outputName: completeResult.outputName,
+        outputCount: allCompleteResults.length,
+      });
+      navigation.replace('ConversionComplete', {
+        tool: t,
+        result: completeResult,
+        outputs: allCompleteResults,
+      });
     } catch (e: any) {
       if (attempt !== attemptRef.current) return;
       setRunning(false);

@@ -37,7 +37,7 @@ export const HOME_TOOLS: {
   { id: 'pdf-to-excel', title: 'PDF to Excel', subtitle: 'Tables → XLSX', icon: 'grid-outline', illustration: 'pdf-to-excel', accent: 'pdf' },
   { id: 'pdf-to-jpg', title: 'PDF to JPG', subtitle: 'Pages → images', icon: 'image-outline', illustration: 'pdf-to-jpg', accent: 'pdf' },
   { id: 'pdf-to-pptx', title: 'PDF to PPT', subtitle: 'PDF → PPTX slides', icon: 'easel-outline', illustration: 'pdf-to-pptx', accent: 'pdf' },
-  { id: 'all-tools', title: 'More Tools', subtitle: 'See all 20 tools', icon: 'apps-outline', illustration: 'all-tools', accent: 'word' },
+  { id: 'all-tools', title: 'More Tools', subtitle: 'See all tools', icon: 'apps-outline', illustration: 'all-tools', accent: 'word' },
 ];
 
 function formatSize(bytes?: number | null): string {

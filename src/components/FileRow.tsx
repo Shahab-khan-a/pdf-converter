@@ -78,18 +78,8 @@ export default function FileRow({
     metaParts.push(file.mimeType);
   }
 
-  const content = (
-    <View
-      style={[
-        styles.row,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderRadius: radius.md,
-          padding: spacing.md,
-        },
-        shadows.small,
-      ]}>
+  const mainContent = (
+    <>
       <View
         style={[
           styles.iconCircle,
@@ -115,6 +105,41 @@ export default function FileRow({
           {subtitle ?? metaParts.join('  •  ')}
         </Text>
       </View>
+    </>
+  );
+
+  const mainPadding = {
+    paddingLeft: spacing.md,
+    paddingVertical: spacing.md,
+  };
+
+  return (
+    <View
+      style={[
+        styles.row,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderRadius: radius.md,
+          paddingRight: spacing.md,
+        },
+        shadows.small,
+      ]}>
+      {effectivePress ? (
+        <Pressable
+          onPress={effectivePress}
+          accessibilityRole="button"
+          accessibilityLabel={fileName}
+          style={({ pressed }) => [
+            styles.mainPress,
+            mainPadding,
+            { opacity: pressed ? 0.9 : 1 },
+          ]}>
+          {mainContent}
+        </Pressable>
+      ) : (
+        <View style={[styles.mainPress, mainPadding]}>{mainContent}</View>
+      )}
       {onShare ? (
         <Pressable
           onPress={onShare}
@@ -147,20 +172,6 @@ export default function FileRow({
       ) : null}
     </View>
   );
-
-  if (!effectivePress) {
-    return content;
-  }
-
-  return (
-    <Pressable
-      onPress={effectivePress}
-      accessibilityRole="button"
-      accessibilityLabel={fileName}
-      style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
-      {content}
-    </Pressable>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -177,6 +188,12 @@ const styles = StyleSheet.create({
     height: 46,
     justifyContent: 'center',
     width: 46,
+  },
+  mainPress: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    minWidth: 0,
   },
   row: {
     alignItems: 'center',

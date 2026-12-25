@@ -564,3 +564,81 @@ async def convert_pdf_to_word(
         raise
     except Exception as exc:  # noqa: BLE001 — last-resort guard, never a fake file
         return error_response(500, ERROR_CONVERSION_FAILED, f"Unexpected conversion error: {exc}")
+
+
+OFFICE_EXTENSIONS = {".docx", ".doc", ".pptx", ".ppt"}
+
+
+@app.post("/convert/word-to-pdf", summary="Convert a Word or PowerPoint file to PDF (LibreOffice)")
+async def convert_office_to_pdf(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(..., description="The .docx, .doc, .pptx or .ppt file to convert"),
+):
+    if not file.filename:
+        return error_response(400, ERROR_UNSUPPORTED_FILE, "Missing filename.")
+    suffix = Path(file.filename).suffix.lower()
+    if suffix not in OFFICE_EXTENSIONS:
+        return error_response(
+            400, ERROR_UNSUPPORTED_FILE,
+            "Only .docx, .doc, .pptx and .ppt files are accepted at this endpoint.",
+        )
+
+    binary = _libreoffice_binary()
+    if binary is None:
+        return error_response(
+            501, ERROR_CONVERSION_FAILED,
+            "LibreOffice is not installed on this server; cannot convert Office files to PDF.",
+        )
+
+    tmpdir = tempfile.mkdtemp(prefix="office2pdf-")
+    background_tasks.add_task(shutil.rmtree, tmpdir, True)
+    work_dir = Path(tmpdir)
+    in_path = work_dir / f"input{suffix}"
+
+    try:
+        size = 0
+        with open(in_path, "wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_FILE_BYTES:
+                    return error_response(
+                        413, ERROR_FILE_TOO_LARGE,
+                        f"File is larger than the {MAX_FILE_MB} MB limit.",
+                    )
+                out.write(chunk)
+        if size == 0:
+            return error_response(400, ERROR_INVALID_PDF, "Uploaded file is empty.")
+
+        result = subprocess.run(
+            [binary, "--headless", "--norestore", "--convert-to", "pdf",
+             "--outdir", str(work_dir), str(in_path)],
+            capture_output=True, text=True,
+            timeout=CONVERSION_TIMEOUT_SECONDS,
+        )
+        out_path = work_dir / "input.pdf"
+        if result.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
+            detail = (result.stderr or result.stdout or "unknown error").strip()[:500]
+            return error_response(500, ERROR_CONVERSION_FAILED, f"LibreOffice failed: {detail}")
+
+        with open(out_path, "rb") as fh:
+            if not _is_pdf_bytes(fh.read(8)):
+                return error_response(500, ERROR_CONVERSION_FAILED, "Output is not a valid PDF.")
+
+        base = Path(file.filename).stem or "converted"
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", base).strip("._") or "converted"
+        return FileResponse(
+            path=out_path,
+            media_type="application/pdf",
+            filename=f"{safe_name}.pdf",
+            headers={"X-Conversion-Engine": "libreoffice"},
+            background=background_tasks,
+        )
+    except subprocess.TimeoutExpired:
+        return error_response(500, ERROR_CONVERSION_FAILED, "Conversion timed out.")
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        return error_response(500, ERROR_CONVERSION_FAILED, f"Unexpected conversion error: {exc}")

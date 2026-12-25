@@ -425,6 +425,60 @@ export async function saveToDownloads(uri: string, fileName: string): Promise<st
   return uri;
 }
 
+/**
+ * Save multiple converted files at once (e.g. all pages of PDF → JPG/PNG or Split PDF).
+ * On web, triggers direct downloads sequentially so the user doesn't get N Save-As dialogs.
+ * On Android, prompts for the target folder once via SAF and saves every file there.
+ */
+export async function saveMultipleToDownloads(
+  items: Array<{ uri: string; fileName: string }>,
+): Promise<number> {
+  if (items.length === 0) return 0;
+  if (items.length === 1) {
+    const saved = await saveToDownloads(items[0].uri, items[0].fileName);
+    return saved === '' ? 0 : 1;
+  }
+  if (Platform.OS === 'web') {
+    let saved = 0;
+    for (let i = 0; i < items.length; i++) {
+      await triggerWebDownload(items[i].uri, items[i].fileName);
+      saved += 1;
+      if (i < items.length - 1) {
+        await new Promise((r) => setTimeout(r, 180));
+      }
+    }
+    return saved;
+  }
+  const SAF = FileSystem.StorageAccessFramework;
+  if (SAF) {
+    const perms = await SAF.requestDirectoryPermissionsAsync();
+    if (!perms.granted) {
+      throw new ConversionError(
+        'INVALID_INPUT',
+        'Downloads access was not granted.',
+        'Grant folder access to save the files to Downloads.',
+      );
+    }
+    let saved = 0;
+    for (const item of items) {
+      const base64 = await FileSystem.readAsStringAsync(item.uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      const destUri = await SAF.createFileAsync(
+        perms.directoryUri,
+        item.fileName,
+        mimeTypeForName(item.fileName),
+      );
+      await FileSystem.writeAsStringAsync(destUri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      saved += 1;
+    }
+    return saved;
+  }
+  return items.length;
+}
+
 export type WebShareResult = 'shared' | 'cancelled' | 'unsupported';
 
 /** Share a file (WhatsApp, Gmail, Drive…). Uses Web Share API on Web when supported. */

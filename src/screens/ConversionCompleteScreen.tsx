@@ -20,17 +20,25 @@ import { useTheme } from '../theme';
 import PrimaryButton from '../components/PrimaryButton';
 import { PdfMiniDoc, WordMiniDoc } from '../components/DocIllustration';
 import * as fileManager from '../services/fileManager';
-import { getFileSize } from '../services/pdfIo';
+import { getFileSize, readFileAsBytes } from '../services/pdfIo';
 import { formatSize } from './FilePickerScreen';
 
 type Props = { navigation: any; route: any };
 
+function isImageName(fileName: string): boolean {
+  return /\.(jpe?g|png|webp)$/i.test(fileName);
+}
+
 export default function ConversionCompleteScreen({ navigation, route }: Props) {
   const { colors, spacing, shadows } = useTheme();
   const result: any = route?.params?.result ?? {};
-  const tool: string = route?.params?.tool ?? 'pdf-to-word';
+  const rawOutputs: any[] = Array.isArray(route?.params?.outputs) && route.params.outputs.length > 0
+    ? route.params.outputs
+    : [result];
+  const tool: string = route?.params?.tool ?? result.tool ?? 'pdf-to-word';
   const [exists, setExists] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [previewModal, setPreviewModal] = useState<{
     paragraphs: string[];
     images: string[];
@@ -39,6 +47,7 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
   const [copiedNotice, setCopiedNotice] = useState(false);
   const pop = useRef(new Animated.Value(0.6)).current;
 
+  const isMulti = rawOutputs.length > 1;
   const uri: string | undefined = result.uri ?? result.outputUri;
   const name: string = result.name ?? result.outputName ?? uri?.split('/').pop() ?? 'Converted file';
 
@@ -62,40 +71,76 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
     return () => { alive = false; };
   }, [uri, pop]);
 
-  const guard = () => {
-    if (!uri) { Alert.alert('File unavailable', 'No output file was passed to this screen.'); return false; }
-    if (exists === false) { Alert.alert('File not found', 'The converted file could not be found. Please convert again.'); return false; }
+  // Build real preview thumbnails for image outputs (including webmem:// URIs on web).
+  useEffect(() => {
+    let alive = true;
+    const createdUrls: string[] = [];
+    (async () => {
+      const next: Record<string, string> = {};
+      for (const item of rawOutputs) {
+        const itemUri: string | undefined = item?.uri ?? item?.outputUri;
+        const itemName: string = item?.name ?? item?.outputName ?? itemUri ?? '';
+        if (!itemUri || !isImageName(itemName)) continue;
+        if (Platform.OS === 'web' && itemUri.startsWith('webmem://')) {
+          try {
+            const bytes = await readFileAsBytes(itemUri);
+            const mime = itemName.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+            const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+            const objUrl = URL.createObjectURL(new Blob([copy], { type: mime }));
+            createdUrls.push(objUrl);
+            next[itemUri] = objUrl;
+          } catch {
+            // Skip thumbnail if bytes cannot be read.
+          }
+        } else {
+          next[itemUri] = itemUri;
+        }
+      }
+      if (alive) setThumbnails(next);
+    })();
+    return () => {
+      alive = false;
+      for (const u of createdUrls) {
+        try { URL.revokeObjectURL(u); } catch { /* noop */ }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.params?.outputs, uri]);
+
+  const guard = (targetUri = uri) => {
+    if (!targetUri) { Alert.alert('File unavailable', 'No output file was passed to this screen.'); return false; }
+    if (exists === false && targetUri === uri) { Alert.alert('File not found', 'The converted file could not be found. Please convert again.'); return false; }
     return true;
   };
 
-  const openFile = async () => {
-    if (!guard()) return;
+  const openFile = async (targetUri = uri, targetName = name) => {
+    if (!guard(targetUri) || !targetUri) return;
     setBusy(true);
     try {
       const fm: any = fileManager as any;
       if (typeof fm.openFile === 'function') {
-        const res = await fm.openFile(uri, name);
+        const res = await fm.openFile(targetUri, targetName);
         if (res === 'preview-docx' && typeof fm.extractDocxPreview === 'function') {
-          const preview = await fm.extractDocxPreview(uri);
+          const preview = await fm.extractDocxPreview(targetUri);
           setPreviewModal(preview);
         }
         return;
       }
       const Sharing = require('expo-sharing');
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(targetUri);
       else Alert.alert('Cannot open', 'No app on this device can open this file type.');
     } catch (e: any) {
       Alert.alert('Could not open file', e?.message ?? 'Try sharing it to an app that can open it.');
     } finally { setBusy(false); }
   };
 
-  const shareFile = async () => {
-    if (!guard()) return;
+  const shareFile = async (targetUri = uri, targetName = name) => {
+    if (!guard(targetUri) || !targetUri) return;
     setBusy(true);
     try {
       const fm: any = fileManager as any;
       if (typeof fm.shareFile === 'function') {
-        const res = await fm.shareFile(uri, name);
+        const res = await fm.shareFile(targetUri, targetName);
         if (res === 'unsupported') {
           setCopiedNotice(false);
           setShareModal(true);
@@ -103,30 +148,53 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
         return;
       }
       const Sharing = require('expo-sharing');
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(targetUri);
       else Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
     } catch (e: any) {
       Alert.alert('Could not share file', e?.message ?? 'Please try again.');
     } finally { setBusy(false); }
   };
 
-  const saveFile = async () => {
-    if (!guard()) return;
+  const saveFile = async (targetUri = uri, targetName = name) => {
+    if (!guard(targetUri) || !targetUri) return;
     setBusy(true);
     try {
       const fm: any = fileManager as any;
       if (typeof fm.saveToDownloads === 'function') {
-        const saved = await fm.saveToDownloads(uri, name);
+        const saved = await fm.saveToDownloads(targetUri, targetName);
         if (saved === '') return; // User cancelled Save As dialog.
         Alert.alert('Saved', saved ? `Saved to Downloads${typeof saved === 'string' ? `: ${saved}` : '.'}` : 'Saved to Downloads.');
         return;
       }
       const FileSystem = require('expo-file-system');
-      const dest = `${FileSystem.documentDirectory}${name}`;
-      await FileSystem.copyAsync({ from: uri, to: dest });
-      Alert.alert('Saved', `Saved to the app folder as ${name}. Use Share to move it elsewhere.`);
+      const dest = `${FileSystem.documentDirectory}${targetName}`;
+      await FileSystem.copyAsync({ from: targetUri, to: dest });
+      Alert.alert('Saved', `Saved to the app folder as ${targetName}. Use Share to move it elsewhere.`);
     } catch (e: any) {
       Alert.alert('Could not save file', e?.message ?? 'Please try Share instead.');
+    } finally { setBusy(false); }
+  };
+
+  const saveAllFiles = async () => {
+    setBusy(true);
+    try {
+      const items = rawOutputs
+        .map((item) => {
+          const itemUri: string | undefined = item?.uri ?? item?.outputUri;
+          const itemName: string = item?.name ?? item?.outputName ?? itemUri?.split('/').pop() ?? 'Converted file';
+          return itemUri ? { uri: itemUri, fileName: itemName } : null;
+        })
+        .filter((x): x is { uri: string; fileName: string } => x !== null);
+      if (items.length === 0) return;
+      if (typeof fileManager.saveMultipleToDownloads === 'function') {
+        const count = await fileManager.saveMultipleToDownloads(items);
+        if (count > 0) Alert.alert('Saved', `Saved ${count} file${count === 1 ? '' : 's'} to Downloads.`);
+      } else {
+        for (const it of items) await fileManager.saveToDownloads(it.uri, it.fileName);
+        Alert.alert('Saved', `Saved ${items.length} files.`);
+      }
+    } catch (e: any) {
+      Alert.alert('Could not save files', e?.message ?? 'Please try saving each file individually.');
     } finally { setBusy(false); }
   };
 
@@ -158,48 +226,122 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       </Animated.View>
       <Text style={[styles.title, { color: colors.onBackground }]}>Conversion complete</Text>
       <Text style={[styles.sub, { color: colors.onSurfaceVariant }]}>
-        Your file is ready — it has been saved automatically.
+        {isMulti
+          ? `${rawOutputs.length} files are ready — they have been saved automatically.`
+          : 'Your file is ready — it has been saved automatically.'}
       </Text>
 
-      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
-        <View style={styles.docWrap}>
-          {name.toLowerCase().endsWith('.pdf') ? <PdfMiniDoc size="sm" /> : <WordMiniDoc size="sm" />}
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.name, { color: colors.onSurface }]} numberOfLines={2}>{name}</Text>
-          <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>
-            {formatSize(result.size)}{result.pageCount != null ? ` · ${result.pageCount} pages` : ''}
-          </Text>
-          {exists === false && (
-            <Text style={[styles.warn, { color: colors.error }]}>
-              Warning: the output file could not be verified on disk. Open may fail — convert again if it does.
-            </Text>
+      {isMulti ? (
+        <ScrollView
+          style={styles.multiList}
+          contentContainerStyle={{ paddingBottom: 8 }}
+          showsVerticalScrollIndicator={false}>
+          {rawOutputs.map((item, idx) => {
+            const itemUri: string | undefined = item?.uri ?? item?.outputUri;
+            const itemName: string = item?.name ?? item?.outputName ?? itemUri?.split('/').pop() ?? `Page ${idx + 1}`;
+            const thumb = itemUri ? thumbnails[itemUri] : undefined;
+            return (
+              <View
+                key={`${itemUri ?? itemName}-${idx}`}
+                style={[
+                  styles.multiCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  shadows.small,
+                ]}>
+                {thumb ? (
+                  <Image source={{ uri: thumb }} style={styles.thumb} resizeMode="cover" />
+                ) : (
+                  <View style={styles.docWrap}>
+                    {itemName.toLowerCase().endsWith('.pdf') ? <PdfMiniDoc size="sm" /> : <WordMiniDoc size="sm" />}
+                  </View>
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.multiName, { color: colors.onSurface }]} numberOfLines={1}>
+                    {itemName}
+                  </Text>
+                  <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>
+                    Page {idx + 1} · {formatSize(item?.size ?? item?.fileSize)}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => openFile(itemUri, itemName)}
+                  disabled={busy}
+                  accessibilityLabel={`Open ${itemName}`}
+                  style={[styles.miniBtn, { backgroundColor: colors.primaryContainer }]}>
+                  <Ionicons name="open-outline" size={18} color={colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => saveFile(itemUri, itemName)}
+                  disabled={busy}
+                  accessibilityLabel={`Save ${itemName}`}
+                  style={[styles.miniBtn, { backgroundColor: colors.surfaceVariant, marginLeft: 6 }]}>
+                  <Ionicons name="download-outline" size={18} color={colors.primary} />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </ScrollView>
+      ) : (
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+          {uri && thumbnails[uri] ? (
+            <Image source={{ uri: thumbnails[uri] }} style={styles.thumbLg} resizeMode="cover" />
+          ) : (
+            <View style={styles.docWrap}>
+              {name.toLowerCase().endsWith('.pdf') ? <PdfMiniDoc size="sm" /> : <WordMiniDoc size="sm" />}
+            </View>
           )}
-          {exists === null && <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>Verifying file…</Text>}
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.name, { color: colors.onSurface }]} numberOfLines={2}>{name}</Text>
+            <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>
+              {formatSize(result.size)}{result.pageCount != null ? ` · ${result.pageCount} pages` : ''}
+            </Text>
+            {exists === false && (
+              <Text style={[styles.warn, { color: colors.error }]}>
+                Warning: the output file could not be verified on disk. Open may fail — convert again if it does.
+              </Text>
+            )}
+            {exists === null && <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>Verifying file…</Text>}
+          </View>
         </View>
-      </View>
+      )}
 
       <View style={styles.actions}>
-        <PrimaryButton
-          title={tool === 'pdf-to-word' ? 'Open in Word' : 'Open file'}
-          icon="open-outline"
-          disabled={!exists || busy}
-          onPress={openFile}
-        />
+        {isMulti ? (
+          <PrimaryButton
+            title={`Save all (${rawOutputs.length} files)`}
+            icon="download-outline"
+            disabled={!exists || busy}
+            onPress={saveAllFiles}
+          />
+        ) : (
+          <PrimaryButton
+            title={tool === 'pdf-to-word' ? 'Open in Word' : 'Open file'}
+            icon="open-outline"
+            disabled={!exists || busy}
+            onPress={() => openFile()}
+          />
+        )}
         <View style={styles.row}>
           <TouchableOpacity
-            onPress={shareFile}
+            onPress={() => shareFile()}
             disabled={busy}
             style={[styles.secondary, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="share-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
             <Text style={[styles.secondaryText, { color: colors.primary }]}>Share</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={saveFile}
+            onPress={() => (isMulti ? openFile() : saveFile())}
             disabled={busy}
             style={[styles.secondary, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Ionicons name="download-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
-            <Text style={[styles.secondaryText, { color: colors.primary }]}>Save</Text>
+            <Ionicons
+              name={isMulti ? 'open-outline' : 'download-outline'}
+              size={18}
+              color={colors.primary}
+              style={{ marginRight: 6 }}
+            />
+            <Text style={[styles.secondaryText, { color: colors.primary }]}>
+              {isMulti ? 'Open page 1' : 'Save'}
+            </Text>
           </TouchableOpacity>
         </View>
         <TouchableOpacity onPress={() => navigation.navigate('Home')} style={styles.linkBtn}>
@@ -346,6 +488,19 @@ const styles = StyleSheet.create({
     marginTop: 24,
   },
   docWrap: { marginRight: 14, alignItems: 'center', justifyContent: 'center' },
+  multiList: { width: '100%', flex: 1, marginTop: 18 },
+  multiCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+  },
+  multiName: { fontSize: 14, fontWeight: '700' },
+  thumb: { width: 42, height: 54, borderRadius: 6, marginRight: 12, backgroundColor: '#F3F4F6' },
+  thumbLg: { width: 52, height: 68, borderRadius: 8, marginRight: 14, backgroundColor: '#F3F4F6' },
+  miniBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   name: { fontSize: 16, fontWeight: '700' },
   meta: { fontSize: 13, marginTop: 4 },
   warn: { fontSize: 13, marginTop: 8, lineHeight: 18 },

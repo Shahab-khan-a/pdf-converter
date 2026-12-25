@@ -22,15 +22,15 @@
  *   POST /ocr/pdf-to-word       multipart { file, language }      -> .docx
  *   GET  /health, GET /policy
  */
-import * as FileSystem from 'expo-file-system';
+import { Platform } from 'react-native';
 import { ConversionError } from './errors';
 import {
   ensureOutputDir,
   outputPath,
   readFileAsBytes,
-  uint8ArrayToBase64,
   uniqueOutputName,
   validateOutputFile,
+  writeBytes,
 } from './pdfIo';
 
 export const DEFAULT_RETENTION_POLICY =
@@ -140,18 +140,23 @@ export async function convertViaBackend(
   options.onProgress?.(5, 'Uploading file');
 
   const bytes = await readFileAsBytes(inputUri);
-  // React Native FormData file part.
   const form = new FormData();
-  form.append('file', {
-    uri: inputUri,
-    name: inputName,
-    type: mimeType,
-    // @ts-ignore - RN FormData file shape
-  } as unknown as Blob);
+  if (Platform.OS === 'web') {
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const blob = new Blob([ab], { type: mimeType });
+    form.append('file', blob, inputName);
+  } else {
+    // React Native FormData file part.
+    form.append('file', {
+      uri: inputUri,
+      name: inputName,
+      type: mimeType,
+      // @ts-ignore - RN FormData file shape
+    } as unknown as Blob);
+  }
   for (const [key, value] of Object.entries(options.fields ?? {})) {
     form.append(key, value);
   }
-  void bytes;
 
   let res: Response;
   try {
@@ -189,9 +194,7 @@ export async function convertViaBackend(
   const fileName = await uniqueOutputName(baseName, outputExt);
   await ensureOutputDir();
   const outUri = outputPath(fileName);
-  await FileSystem.writeAsStringAsync(outUri, uint8ArrayToBase64(outBytes), {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  await writeBytes(outUri, outBytes);
   await validateOutputFile(outUri, outputKind);
   options.onProgress?.(100, 'Done');
   return outUri;
