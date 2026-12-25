@@ -4,8 +4,11 @@ const { getDefaultConfig } = require('expo/metro-config');
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname);
 
-// pdfjs-dist ships CommonJS worker files; let Metro resolve them as assets.
-config.resolver.assetExts.push('cjs');
+// Ensure .cjs files (e.g. docx's dist/index.umd.cjs) are bundled as JS modules, not static assets.
+config.resolver.assetExts = config.resolver.assetExts.filter((ext) => ext !== 'cjs');
+if (!config.resolver.sourceExts.includes('cjs')) {
+  config.resolver.sourceExts.push('cjs');
+}
 
 // Force single instances of React, renderers, and navigation/safe-area contexts
 // so nested node_modules copies cannot trigger duplicate-renderer warnings.

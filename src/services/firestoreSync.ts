@@ -115,3 +115,21 @@ export async function clearHistoryInFirestore(uid: string): Promise<void> {
     // Ignore sync errors when offline.
   }
 }
+
+/**
+ * Delete all Firestore data belonging to a user (history subcollection + profile doc).
+ * Must be called while the user is still authenticated (per firestore.rules).
+ */
+export async function deleteAllUserDataInFirestore(uid: string): Promise<void> {
+  const db = getFirebaseDb();
+  while (true) {
+    const q = query(collection(db, 'users', uid, 'history'), limit(MAX_CLOUD_HISTORY));
+    const snap = await getDocs(q);
+    if (snap.empty) break;
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    if (snap.size < MAX_CLOUD_HISTORY) break;
+  }
+  await deleteDoc(doc(db, 'users', uid));
+}

@@ -57,10 +57,12 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
               }
             })()}`;
     const line = `[${time}] ${message}${extra}`;
-    if (detail instanceof Error) {
-      console.error('[ConversionProgress]', line, detail);
-    } else {
-      console.log('[ConversionProgress]', line);
+    if (__DEV__) {
+      if (detail instanceof Error) {
+        console.error('[ConversionProgress]', line, detail);
+      } else {
+        console.log('[ConversionProgress]', line);
+      }
     }
     setLogs((prev) => [...prev.slice(-39), line]);
   };
@@ -271,7 +273,7 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         cause: e?.cause ? String(e.cause?.message ?? e.cause) : undefined,
         stack: typeof e?.stack === 'string' ? e.stack.split('\n').slice(0, 4).join(' | ') : undefined,
       };
-      console.error('[ConversionProgress] Conversion failed:', e);
+      if (__DEV__) console.error('[ConversionProgress] Conversion failed:', e);
       void trackAnalyticsEvent('conversion_error', {
         tool: tool as string,
         code: errDetail.code,
@@ -284,12 +286,12 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
   function signalAborted(c: AbortController | null) { try { return !!c?.signal.aborted; } catch { return false; } }
 
   useEffect(() => {
-    console.log('[ConversionProgress] Screen mounted', { tool, fileCount: files.length });
+    if (__DEV__) console.log('[ConversionProgress] Screen mounted', { tool, fileCount: files.length });
     if (startedRef.current) return;
     startedRef.current = true;
     run();
     return () => {
-      console.log('[ConversionProgress] Screen unmounted / aborting');
+      if (__DEV__) console.log('[ConversionProgress] Screen unmounted / aborting');
       try { abortRef.current?.abort(); } catch { /* noop */ }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -350,7 +352,7 @@ export default function ConversionProgressScreen({ navigation, route }: Props) {
         </View>
       )}
 
-      {logs.length > 0 && (
+      {__DEV__ && logs.length > 0 && (
         <View style={[styles.logBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
           <Text style={[styles.logHeader, { color: colors.onSurfaceVariant }]}>Conversion log</Text>
           <ScrollView style={styles.logScroll} nestedScrollEnabled>

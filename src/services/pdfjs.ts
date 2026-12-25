@@ -1,3 +1,4 @@
+import '../polyfills';
 import * as pdfjsLib from 'pdfjs-dist';
 
 // Pre-register pdf.js's in-thread worker handler on globalThis.pdfjsWorker so

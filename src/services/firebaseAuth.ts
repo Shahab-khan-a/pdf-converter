@@ -1,5 +1,6 @@
 import {
   GoogleAuthProvider,
+  deleteUser,
   getRedirectResult,
   onAuthStateChanged,
   signInWithCredential,
@@ -10,7 +11,7 @@ import {
 } from 'firebase/auth';
 import { Platform } from 'react-native';
 
-import { getFirebaseAuth, trackAnalyticsEvent } from './firebase';
+import { GOOGLE_OAUTH_CONFIG, getFirebaseAuth, trackAnalyticsEvent } from './firebase';
 
 export interface FirebaseUserSummary {
   uid: string;
@@ -29,10 +30,63 @@ function toSummary(user: User | null): FirebaseUserSummary | null {
   };
 }
 
-/** Convert Firebase Auth error codes into clear, actionable messages. */
+type NativeGoogleSigninModule = typeof import('@react-native-google-signin/google-signin');
+
+let nativeGoogleModule: NativeGoogleSigninModule | null | undefined;
+let nativeGoogleConfigured = false;
+
+function getNativeGoogleModule(): NativeGoogleSigninModule | null {
+  if (Platform.OS === 'web') return null;
+  if (nativeGoogleModule !== undefined) return nativeGoogleModule;
+  try {
+    // Lazy require avoids crashing Web or Expo Go where the native binary isn't linked.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('@react-native-google-signin/google-signin') as NativeGoogleSigninModule;
+    if (mod?.GoogleSignin && typeof mod.GoogleSignin.configure === 'function') {
+      nativeGoogleModule = mod;
+      return mod;
+    }
+  } catch {
+    // Native module not linked (e.g. Expo Go).
+  }
+  nativeGoogleModule = null;
+  return null;
+}
+
+function ensureNativeGoogleConfigured(): NativeGoogleSigninModule | null {
+  const mod = getNativeGoogleModule();
+  if (!mod) return null;
+  if (!nativeGoogleConfigured) {
+    mod.GoogleSignin.configure({
+      webClientId: GOOGLE_OAUTH_CONFIG.webClientId,
+      scopes: ['email', 'profile'],
+    });
+    nativeGoogleConfigured = true;
+  }
+  return mod;
+}
+
+export function isNativeGoogleSignInAvailable(): boolean {
+  return ensureNativeGoogleConfigured() !== null;
+}
+
+/** Convert Firebase / native Google Sign-In error codes into clear messages. */
 export function formatAuthError(err: unknown): string {
   const code = String((err as { code?: unknown })?.code ?? '');
   const rawMessage = String((err as { message?: unknown })?.message ?? err ?? '');
+
+  if (code === '10' || /DEVELOPER_ERROR/i.test(rawMessage)) {
+    return 'Google Sign-In configuration error (DEVELOPER_ERROR). Verify your Android SHA-1 fingerprint and package name (com.smartdoc.pdf2word) in Firebase Console.';
+  }
+  if (code === 'PLAY_SERVICES_NOT_AVAILABLE' || code === '2') {
+    return 'Google Play Services is not available or needs updating on this device.';
+  }
+  if (code === 'IN_PROGRESS') {
+    return 'A Google Sign-In request is already in progress.';
+  }
+  if (code === 'SIGN_IN_CANCELLED' || code === '-5' || code === '12501') {
+    return 'Sign-in was cancelled.';
+  }
 
   switch (code) {
     case 'auth/popup-closed-by-user':
@@ -52,6 +106,8 @@ export function formatAuthError(err: unknown): string {
       return 'An account already exists with this email using a different sign-in method.';
     case 'auth/web-storage-unsupported':
       return 'Browser storage is blocked or disabled. Enable cookies/storage to stay signed in.';
+    case 'auth/requires-recent-login':
+      return 'For your security, please sign out and sign back in with Google before deleting your account.';
     default:
       return rawMessage || 'Google Sign-In failed. Please try again.';
   }
@@ -115,8 +171,51 @@ export async function signInWithGoogleIdToken(
   return toSummary(result.user)!;
 }
 
+export async function signInWithGoogleNative(): Promise<FirebaseUserSummary | null> {
+  const mod = ensureNativeGoogleConfigured();
+  if (!mod) {
+    throw new Error('Native Google Sign-In is not linked in this build.');
+  }
+  await mod.GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  const response = await mod.GoogleSignin.signIn();
+  if (response.type === 'cancelled') {
+    return null;
+  }
+  let idToken = response.data.idToken;
+  if (!idToken) {
+    const tokens = await mod.GoogleSignin.getTokens();
+    idToken = tokens.idToken;
+  }
+  if (!idToken) {
+    throw new Error('Google Sign-In did not return an ID token.');
+  }
+  return signInWithGoogleIdToken(idToken);
+}
+
 export async function signOutFirebase(): Promise<void> {
   const auth = getFirebaseAuth();
   await signOut(auth);
+  try {
+    const mod = getNativeGoogleModule();
+    if (mod && mod.GoogleSignin.hasPreviousSignIn()) {
+      await mod.GoogleSignin.signOut();
+    }
+  } catch {
+    // Non-fatal: Firebase session is already signed out.
+  }
   void trackAnalyticsEvent('logout');
+}
+
+/**
+ * Permanently delete the currently authenticated Firebase user.
+ * Callers should delete Firestore user documents first while still authorized.
+ */
+export async function deleteFirebaseAccount(): Promise<void> {
+  const auth = getFirebaseAuth();
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('No user is currently signed in.');
+  }
+  await deleteUser(current);
+  void trackAnalyticsEvent('account_deleted');
 }

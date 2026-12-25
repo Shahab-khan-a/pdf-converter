@@ -572,16 +572,61 @@ async function embedZipImage(
 
 export type OfficeKind = 'docx' | 'pptx' | 'legacy-doc' | 'legacy-ppt' | 'unknown';
 
+const MAX_OFFICE_INPUT_BYTES = 100 * 1024 * 1024; // 100 MB safety guard
+const MAX_OFFICE_UNZIPPED_BYTES = 150 * 1024 * 1024; // ZIP-bomb / OOM guard
+
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function safeUnzipOffice(bytes: Uint8Array): Record<string, Uint8Array> {
+  if (bytes.length > MAX_OFFICE_INPUT_BYTES) {
+    throw new ConversionError(
+      'TOO_LARGE',
+      `This file is ${(bytes.length / 1024 / 1024).toFixed(1)} MB, over the 100 MB limit for on-device conversion.`,
+    );
+  }
+  let totalUncompressed = 0;
+  try {
+    return unzipSync(bytes, {
+      filter(file) {
+        totalUncompressed += file.originalSize || 0;
+        if (totalUncompressed > MAX_OFFICE_UNZIPPED_BYTES) {
+          throw new ConversionError(
+            'TOO_LARGE',
+            'This Office archive expands beyond the 150 MB safety limit and cannot be converted on-device.',
+          );
+        }
+        return true;
+      },
+    });
+  } catch (err) {
+    if (err instanceof ConversionError) throw err;
+    throw new ConversionError('INVALID_INPUT', 'This Office file is corrupted or could not be opened.', undefined, err);
+  }
+}
+
 export function detectOfficeKind(bytes: Uint8Array, fileName = ''): OfficeKind {
   const lower = fileName.toLowerCase();
   if (isZipSignature(bytes)) {
     try {
-      const files = unzipSync(bytes);
-      if (files['word/document.xml']) return 'docx';
-      if (Object.keys(files).some((k) => k.startsWith('ppt/slides/') && k.endsWith('.xml'))) {
-        return 'pptx';
-      }
-      if (files['ppt/presentation.xml']) return 'pptx';
+      let hasWord = false;
+      let hasPpt = false;
+      // Inspect entry headers only (filter returns false) — zero decompression cost.
+      unzipSync(bytes, {
+        filter(file) {
+          if (file.name === 'word/document.xml') hasWord = true;
+          else if (
+            (file.name.startsWith('ppt/slides/') && file.name.endsWith('.xml')) ||
+            file.name === 'ppt/presentation.xml'
+          ) {
+            hasPpt = true;
+          }
+          return false;
+        },
+      });
+      if (hasWord) return 'docx';
+      if (hasPpt) return 'pptx';
     } catch {
       // fall through to extension check
     }
@@ -915,12 +960,7 @@ export async function convertDocxBytesToPdfBytes(
     );
   }
 
-  let zip: Record<string, Uint8Array>;
-  try {
-    zip = unzipSync(bytes);
-  } catch (err) {
-    throw new ConversionError('INVALID_INPUT', 'This .docx file is corrupted or could not be opened.', undefined, err);
-  }
+  const zip = safeUnzipOffice(bytes);
 
   const docXmlBytes = zip['word/document.xml'];
   if (!docXmlBytes) {
@@ -976,6 +1016,9 @@ export async function convertDocxBytesToPdfBytes(
   for (let idx = 0; idx < bodyChildren.length; idx++) {
     if (idx % 10 === 0) {
       onProgress?.(10 + Math.round((80 * idx) / total), 'Rendering Word content to PDF');
+    }
+    if (idx > 0 && idx % 40 === 0) {
+      await yieldToUi();
     }
     const block = bodyChildren[idx];
 
@@ -1280,12 +1323,7 @@ export async function convertPptxBytesToPdfBytes(
     );
   }
 
-  let zip: Record<string, Uint8Array>;
-  try {
-    zip = unzipSync(bytes);
-  } catch (err) {
-    throw new ConversionError('INVALID_INPUT', 'This .pptx file is corrupted or could not be opened.', undefined, err);
-  }
+  const zip = safeUnzipOffice(bytes);
 
   // Determine slide size and exact order from presentation.xml
   let slideW = 720; // default 10 in x 7.5 in or 16:9 below
@@ -1335,6 +1373,7 @@ export async function convertPptxBytesToPdfBytes(
       10 + Math.round((85 * sIdx) / slidePaths.length),
       `Rendering slide ${sIdx + 1} of ${slidePaths.length}`,
     );
+    if (sIdx > 0) await yieldToUi();
     const slidePath = slidePaths[sIdx];
     const slideName = slidePath.split('/').pop() ?? '';
     const rels = parseRelationships(zip, `ppt/slides/_rels/${slideName}.rels`, 'ppt/slides/');

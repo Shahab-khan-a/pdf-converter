@@ -18,18 +18,12 @@
       "node": "22.14.0",
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_CONVERTER_API_URL": "https://api-staging.your-domain.com"
       }
     },
     "production": {
       "node": "22.14.0",
       "android": {
         "buildType": "app-bundle"
-      },
-      "env": {
-        "EXPO_PUBLIC_CONVERTER_API_URL": "https://api.your-domain.com"
       }
     }
   },

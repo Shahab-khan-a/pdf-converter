@@ -1,115 +1,62 @@
 # Google Play Store — Publishing Preparation
 
-App: **PDF to Word — Smart Document Converter**
-Package name: `com.smartdoc.pdf2word`
-(Use this exact name in `app.json` / `android/app/build.gradle` — changing
-it later means a new Play listing.)
+App: **PDF to Word – Smart Document Converter**  
+Package name: `com.smartdoc.pdf2word`  
+Support / Privacy contact: `kms475531@gmail.com`  
+Privacy Policy URL: `https://pdf-to-word-converter-750d8.web.app/privacy-policy`  
+Terms URL: `https://pdf-to-word-converter-750d8.web.app/terms`
 
-## 1. Versioning
+## 1. Versioning & Target SDK
 
-- `versionCode`: integer, +1 on **every** release (including test tracks).
-- `versionName`: semver, e.g. `1.0.0` → `1.0.1` (fix) / `1.1.0` (feature).
-- Keep the version in `app.json` as the single source of truth; EAS
-  Build reads it from there.
-- Tag releases in git (`v1.0.0`) with the TESTING.md checklist result.
+- `versionCode`: `1` (increment by +1 for every Play Store upload; `eas.json` uses `"appVersionSource": "remote"`).
+- `version`: `1.0.0`.
+- **Target API requirement (since Aug 31, 2026):** Google Play requires new apps and updates for phones/tablets to target **Android 16 (API level 36)**.
+  - Expo SDK 52 defaults below API 36. Before building your production AAB for Play Store upload, upgrade to an Expo SDK that targets API 36 (or configure `expo-build-properties` `compileSdkVersion: 36` / `targetSdkVersion: 36` and verify Gradle/AGP compatibility with a real `eas build --profile production --platform android`).
+- 64-bit (`arm64-v8a`, `x86_64`) is enabled automatically by EAS Android App Bundle (`app-bundle`) builds.
 
 ## 2. Signing
 
-- Use **Play App Signing** (Google holds the upload key's counterpart).
-- Generate the upload keystore once, keep it out of git, back it up
-  offline. EAS can manage credentials: `eas credentials` — prefer letting
-  EAS generate and store them, and record *where* they live.
-- Never commit `*.keystore`, `*.jks`, or passwords. Never share the
-  keystore in chat or email.
-- First release: build the AAB with the `production` profile
-  (`eas build --profile production --platform android`) and upload it
-  manually in Play Console once; later releases can use
-  `eas submit --platform android`.
+- Use **Play App Signing** (Google manages the app signing key; EAS manages the upload keystore).
+- Never commit `*.keystore`, `*.jks`, or `play-service-account.json`.
+- Build AAB with `eas build --profile production --platform android` and upload the first release manually in Play Console.
 
-## 3. Listing assets checklist
+## 3. Permissions (aligned with `app.json`)
 
-- [ ] App icon 512×512 PNG (see `assets/README.md` — source is 1024×1024).
-- [ ] Feature graphic 1024×500.
-- [ ] Phone screenshots: at least 4, ideally 8 — Home, File Selection,
-      Conversion Settings, Progress, Complete, History, Premium, Settings.
-      Capture on a real device/emulator, no mock data, no fake progress.
-- [ ] 7-inch + 10-inch tablet screenshots if tablet support is claimed.
-- [ ] Short description (≤80 chars): what the app converts, in plain words.
-- [ ] Full description (≤4000 chars): features, the 20 tools, free vs
-      premium limits, privacy summary. **Do not claim** perfect formatting,
-      guaranteed OCR accuracy, or features not yet shipped.
-- [ ] Category: Productivity. Tags: PDF converter, Word converter, OCR.
-- [ ] Content rating questionnaire (IARC) — answer honestly; the app
-      handles user documents, has ads in the free tier, and in-app purchases.
-- [ ] Contact email + a hosted privacy-policy URL (required — see §4).
+- Uses Android's **Storage Access Framework / system file picker** (`expo-document-picker`) and app-private storage (`expo-file-system`).
+- Broad storage/media permissions (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `SYSTEM_ALERT_WINDOW`) are explicitly blocked in `app.json`.
+- Only `android.permission.INTERNET` (and standard library defaults like `VIBRATE` if present) are required.
+- No restricted permissions (SMS, Call Log, Location, Accessibility, Camera) are requested.
 
-## 4. Privacy policy (outline — host the full text before submitting)
+## 4. Listing checklist
 
-The policy must be a real hosted page, not a placeholder. It must cover:
+- [ ] App icon 512×512 PNG (source `assets/icon.png` is 1024×1024).
+- [ ] Feature graphic 1024×500 PNG.
+- [ ] Phone screenshots (4–8): Auth, Home, File Selection, Conversion Settings, Progress, Complete, History, Edit PDF, Settings.
+- [ ] Tablet / foldable screenshots if claiming large-screen optimization (`orientation` is set to `"default"`).
+- [ ] Short description (≤80 chars): plain, accurate summary.
+- [ ] Full description (≤4000 chars): describe the **actual** 14 visible tools (PDF ↔ Word/PPTX/Excel/JPG/PNG/Text, Edit PDF, OCR Scanner). Do **not** claim removed tools, pixel-perfect formatting, guaranteed OCR accuracy, or paid plans/ads not yet shipped.
+- [ ] Category: **Productivity**.
+- [ ] Content rating (IARC): honest answers (no ads, no IAP in this release; allows user-picked documents).
+- [ ] Privacy Policy URL: `https://pdf-to-word-converter-750d8.web.app/privacy-policy`.
+- [ ] **Account deletion URL** (Play Console → Data Safety): same hosted Privacy Policy page covering `Settings → Delete account & cloud data` and email deletion.
+- [ ] Re-deploy updated hosting files before submission: `firebase deploy --only hosting`.
 
-1. **What we collect:** account-free use; no account required. File name,
-   size and page count are processed to perform a conversion. No document
-   content is collected for advertising or analytics.
-2. **Uploads and consent:** a document is uploaded to the conversion
-   server **only** when the user taps Convert, and only to the server
-   named in the app. The user is told before the first upload.
-3. **Retention:** files exist only for the duration of one conversion
-   request and are deleted when it finishes. No cloud copies are kept.
-   (If this ever changes, update the policy *before* shipping the change.)
-4. **On-device processing:** OCR and image→PDF run on-device where
-   possible; language packs are downloaded only when the user enables OCR.
-5. **Advertising:** free tier shows banner/native ads from [provider —
-   name it]; ads never appear during conversion or over downloads.
-   Advertising IDs are handled per Google Play policy.
-6. **In-app purchases / subscriptions:** premium plans, prices, billing
-   period, auto-renewal, how to cancel, free-trial terms if any. Prices
-   must match the Play listing exactly.
-7. **Permissions:** why each permission is needed (storage/files for
-   picking and saving documents; camera only for the OCR scanner, if
-   offered). No permission is used for anything else.
-8. **Data deletion:** conversion history and local files can be deleted
-   in Settings; deleting history deletes the records (and, on request,
-   the files). Contact [support email] for account/data requests.
-9. **Children:** the app is not directed at children under 13.
-10. **Changes + contact:** how policy changes are announced, support email.
-
-## 5. Data Safety form (Play Console) — answers to give
-
-Answer from what the app *actually does*, and re-check before every release:
+## 5. Data Safety form (match actual app behavior)
 
 | Question | Answer |
 |---|---|
-| Does the app collect or share user data? | **Yes** — files the user chooses to convert are sent to the conversion server for that conversion only (see §4). |
-| Data types collected | Files and docs (the PDF being converted); app activity (conversion history, stored locally); advertising ID (free tier, via the ads SDK). |
-| Purpose | App functionality (conversion); advertising (free tier only). |
-| Shared with third parties? | The conversion server (processor, for the conversion) and the ads SDK provider (advertising ID). No document content is sold or shared for advertising. |
-| Ephemeral / retained? | Uploaded files are **ephemeral** — deleted when the conversion finishes. History metadata stays on-device until the user clears it. |
-| Encryption in transit? | **Yes** — HTTPS in production. (HTTP is dev-only, e.g. `10.0.2.2` on the emulator.) |
-| Users can request deletion? | **Yes** — in-app history/file deletion + support-email request. |
-| Independent security review? | No (state this honestly until one exists). |
+| Does the app collect or share user data? | **Yes** — optional Google Sign-In profile & history metadata (Cloud Firestore); Web-only Firebase Analytics. |
+| Data types | Personal info: Name, Email address, User ID (optional Google Sign-In). App info/activity: conversion history metadata (file name, tool, size, timestamp — never file contents). Files: only if optional cloud conversion backend is configured and user enables it in Settings. |
+| Advertising ID / Ads SDK | **No** in this release (no ads SDK installed). |
+| In-app purchases / Play Billing | **No** in this release (no billing SDK installed). |
+| Encrypted in transit? | **Yes** (HTTPS / Firebase TLS; backend client enforces HTTPS in production). |
+| Users can request deletion? | **Yes** — in-app (`Settings → Delete account & cloud data`) + email (`kms475531@gmail.com`). |
+| Independent security review? | No. |
 
-Do **not** copy these answers blindly if the implementation changes —
-update this file and the form together.
+## 6. Pre-submission gates
 
-## 6. Free vs premium disclosure (listing + in-app)
-
-State, in both places, exactly:
-
-- **Free:** basic PDF → Word conversion, essential tools, daily limit
-  (state the number), reasonable ads.
-- **Premium:** higher limits (state them), batch conversion, advanced
-  OCR, large-file processing, no ads.
-- An already-converted file is **never** locked behind payment.
-- Subscription terms: price, period, auto-renewal, cancellation path,
-  and any free trial — identical in the listing and in the app.
-
-## 7. Pre-submission gates
-
-- [ ] TESTING.md release-candidate checklist fully green.
-- [ ] No fake progress, fake files, or placeholder buttons anywhere.
-- [ ] Backend production URL is HTTPS and CORS is restricted to the app.
-- [ ] Privacy policy hosted and linked in the listing **and** in Settings.
-- [ ] Ads SDK + billing tested on the `preview` (APK) track first.
-- [ ] Internal testing track → closed track → production, with at least
-      one real-device pass on the internal track.
-- [ ] Crash-free on the oldest Android version claimed in the listing.
+- [ ] Re-deploy updated `hosting/` (`firebase deploy --only hosting`).
+- [ ] Verify Google Sign-In is **Enabled** in Firebase Console → Authentication → Sign-in method, and SHA-1 fingerprint matches your **Play App Signing** + **upload key** certificates.
+- [ ] Confirm Android targetSdkVersion is **API 36** before uploading AAB to Play Console.
+- [ ] Test the signed release **AAB/APK** on a physical Android phone and tablet (offline mode, Google Sign-In, Delete Account, PDF/Word/JPG conversions, Edit PDF).
+- [ ] Upload to **Internal testing** track first, run Play Console pre-launch report, fix any warnings, then promote.

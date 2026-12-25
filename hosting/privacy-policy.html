@@ -34,9 +34,9 @@
 
       <h2>1. Document Processing &amp; File Privacy</h2>
       <ul>
-        <li><strong>On-device processing by default:</strong> PDF to Word conversion, direct PDF editing, merging, splitting, rotating, watermarking, and OCR run directly on your device whenever supported.</li>
-        <li><strong>Optional cloud conversion:</strong> Cloud conversion is disabled by default. When enabled by you in Settings, files are transmitted over encrypted HTTPS solely to perform the requested conversion and are automatically deleted after processing.</li>
-        <li><strong>No document profiling:</strong> We never read, sell, or use your document contents for advertising.</li>
+        <li><strong>On-device processing by default:</strong> PDF to Word, Word/PowerPoint to PDF (.docx/.pptx), PDF to PowerPoint, PDF to Excel, PDF to JPG/PNG/Text, Image to PDF, direct PDF editing, and OCR run directly on your device whenever supported.</li>
+        <li><strong>Optional cloud conversion:</strong> Cloud conversion is disabled by default. When enabled by you in Settings (and when a server URL is configured), files are transmitted over encrypted HTTPS solely to perform the requested conversion and are automatically deleted after processing.</li>
+        <li><strong>No advertising or document profiling:</strong> This release displays no third-party advertisements. We never read, sell, or use your document contents for advertising.</li>
       </ul>
 
       <h2>2. Google Sign-In &amp; Authentication</h2>
@@ -56,21 +56,29 @@
 
       <h2>4. Analytics</h2>
       <p>
-        We use <strong>Firebase Analytics</strong> (Google Analytics for Firebase) to collect aggregated,
-        non-document diagnostic and usage metrics (such as screen views, tool selection counts, and
-        conversion success/error events) to improve app stability and performance.
+        On the Web version only, we use <strong>Firebase Analytics</strong> (Google Analytics for Firebase)
+        to collect aggregated, non-document diagnostic and usage metrics (such as app opens, conversion
+        start/completion/error counts, and tool names) to improve app stability and performance.
+        Firebase Analytics is not initialized on Android or iOS in this build.
       </p>
 
       <h2>5. Permissions</h2>
       <ul>
-        <li><strong>Storage / File Picker:</strong> Used solely to let you pick files to convert/edit and save converted files to your device.</li>
+        <li><strong>Internet:</strong> Used for optional Google Sign-In, Cloud Firestore history sync, and optional cloud conversion.</li>
+        <li><strong>System File Picker (SAF):</strong> The app uses Android's built-in system file picker to let you choose and save documents without requesting broad external storage or media library permissions.</li>
       </ul>
 
-      <h2>6. Data Retention &amp; Deletion</h2>
+      <h2>6. Account &amp; Data Deletion</h2>
       <p>
-        You can clear your local conversion history or sign out anytime in <strong>Settings</strong>.
-        To request deletion of your Firebase account or synced Firestore metadata, email us at
-        <a href="mailto:kms475531@gmail.com">kms475531@gmail.com</a>.
+        You can delete your local conversion history anytime in <strong>Settings → Clear conversion history</strong> or from the <strong>History</strong> screen.
+      </p>
+      <p>
+        If you signed in with Google, you can <strong>permanently delete your account and all synced Cloud Firestore data directly inside the app</strong> via <strong>Settings → Delete account &amp; cloud data</strong>. This removes your Firebase Authentication account, profile document, and conversion history records. Files you already saved to your device are not deleted automatically.
+      </p>
+      <p>
+        You can also request account or data deletion by emailing
+        <a href="mailto:kms475531@gmail.com">kms475531@gmail.com</a> with your Google account email.
+        Requests are processed within 7 days.
       </p>
 
       <h2>7. Contact Us</h2>

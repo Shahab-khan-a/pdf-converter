@@ -29,7 +29,9 @@ import {
 import {
   completeWebRedirectSignIn,
   formatAuthError,
+  isNativeGoogleSignInAvailable,
   signInWithGoogleIdToken,
+  signInWithGoogleNative,
   signInWithGoogleWeb,
 } from '../services/firebaseAuth';
 import { showAlert } from '../utils/dialog';
@@ -102,6 +104,11 @@ export default function AuthScreen({ navigation }: Props) {
     try {
       if (Platform.OS === 'web') {
         const signedIn = await signInWithGoogleWeb();
+        if (signedIn) {
+          navigation.replace('Home');
+        }
+      } else if (isNativeGoogleSignInAvailable()) {
+        const signedIn = await signInWithGoogleNative();
         if (signedIn) {
           navigation.replace('Home');
         }
@@ -206,7 +213,10 @@ export default function AuthScreen({ navigation }: Props) {
 
           <TouchableOpacity
             onPress={handleGoogleSignIn}
-            disabled={busy || (Platform.OS !== 'web' && !googleRequest)}
+            disabled={
+              busy ||
+              (Platform.OS !== 'web' && !isNativeGoogleSignInAvailable() && !googleRequest)
+            }
             activeOpacity={0.9}
             style={[
               styles.googleBtn,

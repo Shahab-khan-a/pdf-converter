@@ -11,7 +11,7 @@ export const TERMS_URL = `https://${FIREBASE_PROJECT_ID}.web.app/terms`;
 
 export const GOOGLE_OAUTH_CONFIG = {
   webClientId: '1012019300324-gam5gq9euprjpmja6asruusfbl6j80s5.apps.googleusercontent.com',
-  androidClientId: '1012019300324-ti9tj5ar69eb1bj9rc74vraii9gg1595.apps.googleusercontent.com',
+  androidClientId: '1012019300324-6db46n52c5e6f1td50mof8mvv3n97f2g.apps.googleusercontent.com',
 };
 
 const firebaseConfig = {

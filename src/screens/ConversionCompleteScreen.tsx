@@ -315,7 +315,7 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
           />
         ) : (
           <PrimaryButton
-            title={tool === 'pdf-to-word' ? 'Open in Word' : 'Open file'}
+            title={tool === 'pdf-to-word' ? 'Open document' : 'Open file'}
             icon="open-outline"
             disabled={!exists || busy}
             onPress={() => openFile()}
@@ -390,7 +390,7 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
             </ScrollView>
             <View style={styles.modalFooter}>
               <PrimaryButton
-                title="Download to open in Word"
+                title="Download file"
                 icon="download-outline"
                 onPress={() => {
                   setPreviewModal(null);

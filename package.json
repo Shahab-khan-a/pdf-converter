@@ -3,6 +3,7 @@
     "@expo/metro-runtime": "~4.0.1",
     "@expo/vector-icons": "~14.0.4",
     "@react-native-async-storage/async-storage": "1.23.1",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-navigation/native": "^6.1.18",
     "@react-navigation/native-stack": "^6.11.0",
     "docx": "^9.5.1",
@@ -20,6 +21,7 @@
     "expo-sqlite": "~15.1.0",
     "expo-task-manager": "~12.0.6",
     "expo-web-browser": "~14.0.2",
+    "fflate": "^0.8.4",
     "firebase": "^13.5.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^3.11.174",
@@ -42,9 +44,9 @@
   "main": "index.js",
   "name": "pdf-to-word-converter",
   "overrides": {
-    "expo": "$expo",
-    "react": "$react",
-    "react-dom": "$react-dom"
+    "expo": "~52.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
   },
   "private": true,
   "scripts": {

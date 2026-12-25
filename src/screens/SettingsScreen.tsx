@@ -29,11 +29,15 @@ import {
 } from '../services/firebase';
 import {
   completeWebRedirectSignIn,
+  deleteFirebaseAccount,
   formatAuthError,
+  isNativeGoogleSignInAvailable,
   signInWithGoogleIdToken,
+  signInWithGoogleNative,
   signInWithGoogleWeb,
   signOutFirebase,
 } from '../services/firebaseAuth';
+import { deleteAllUserDataInFirestore } from '../services/firestoreSync';
 import { showAlert, showConfirm } from '../utils/dialog';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -47,20 +51,22 @@ const THEMES = [
   { id: 'system', label: 'System' },
 ];
 
+const SUPPORT_EMAIL = 'kms475531@gmail.com';
 const PRIVACY_TEXT = `Privacy Policy — PDF to Word: Smart Document Converter
 
-• Conversion happens on your device whenever practical. Cloud conversion is OFF by default and only runs if you enable it below.
-• When cloud conversion is on, your file is sent over an encrypted (HTTPS) connection to the conversion service, processed, and automatically deleted from the server within 24 hours. Files are never used for advertising and never sold.
-• We do not collect document contents for advertising. We request only the permissions needed to pick, save and share files.
-• Conversion history is stored only on your device. You can delete it at any time from Settings or History. Deleting history does not delete files you already saved.
-• No account is required.`;
+• Conversion happens directly on your device whenever supported. Optional cloud conversion is OFF by default and only runs if you explicitly turn it on below (when a server URL is configured).
+• We never read, sell, or use your document contents for advertising. This build uses the system file picker instead of broad storage permissions.
+• Google Sign-In is optional. When signed in, your basic profile (name, email, photo URL, Firebase user ID) and conversion history metadata (file name, tool, size, timestamp — never file bytes) are synced in Cloud Firestore so only you can access them.
+• Firebase Analytics runs on Web only to collect aggregated non-document usage events.
+• You can clear history or permanently delete your Firebase account and cloud data anytime in Settings → Delete account & data. Contact ${SUPPORT_EMAIL} for data requests.`;
 
 const TERMS_TEXT = `Terms and Conditions — PDF to Word: Smart Document Converter
 
-• The app converts documents as-is; complex layouts, unusual fonts and low-quality scans may not convert perfectly.
-• Premium is an optional subscription via Google Play. Free conversion stays free and usable within the stated daily limit.
-• You are responsible for having the right to convert, copy and share the documents you process, including unlocking password-protected PDFs only when you are authorised to do so.
-• The app is provided "as is" without warranty. We are not liable for lost files — keep a copy of important originals.`;
+• The app converts documents as-is; complex layouts, unusual fonts and low-quality scans may not convert identically.
+• All features in this release are currently free to use with no in-app purchases or advertisements enabled.
+• You are responsible for having the right to convert, copy and share the documents you process.
+• The app is provided "as is" without warranty. Keep backup copies of important original files.
+• Support: ${SUPPORT_EMAIL}`;
 
 export default function SettingsScreen({ navigation }: Props) {
   const { colors, spacing, shadows } = useTheme();
@@ -113,6 +119,8 @@ export default function SettingsScreen({ navigation }: Props) {
     try {
       if (Platform.OS === 'web') {
         await signInWithGoogleWeb();
+      } else if (isNativeGoogleSignInAvailable()) {
+        await signInWithGoogleNative();
       } else {
         const res = await promptGoogleAsync();
         if (res.type === 'error') {
@@ -140,6 +148,32 @@ export default function SettingsScreen({ navigation }: Props) {
       const msg = formatAuthError(err);
       setAuthError(msg);
       showAlert('Sign out failed', msg);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!user) return;
+    const confirmed = await showConfirm(
+      'Delete account & cloud data?',
+      'This permanently deletes your Firebase account, profile, and synced conversion history. Local files saved on your device are not deleted.',
+      { confirmText: 'Delete permanently', destructive: true },
+    );
+    if (!confirmed) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await deleteAllUserDataInFirestore(user.uid);
+      await deleteFirebaseAccount();
+      const clear = historyStore.clearAll ?? historyStore.clearHistory ?? historyStore.clear;
+      if (typeof clear === 'function') await clear();
+      showAlert('Account deleted', 'Your account and cloud data have been permanently deleted.');
+      navigation.reset({ index: 0, routes: [{ name: 'Auth' }] });
+    } catch (err: unknown) {
+      const msg = formatAuthError(err);
+      setAuthError(msg);
+      showAlert('Could not delete account', msg);
     } finally {
       setAuthBusy(false);
     }
@@ -312,7 +346,10 @@ export default function SettingsScreen({ navigation }: Props) {
             </View>
             <TouchableOpacity
               onPress={handleGoogleSignIn}
-              disabled={authBusy || (Platform.OS !== 'web' && !googleRequest)}
+              disabled={
+                authBusy ||
+                (Platform.OS !== 'web' && !isNativeGoogleSignInAvailable() && !googleRequest)
+              }
               style={[styles.googleBtn, { backgroundColor: colors.primary }]}>
               {authBusy ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
@@ -332,6 +369,14 @@ export default function SettingsScreen({ navigation }: Props) {
           <Text style={[styles.authErrorText, { color: colors.error }]}>{authError}</Text>
         </View>
       ) : null}
+      {user
+        ? row(
+            'Delete account & cloud data',
+            'Permanently delete your Firebase account and synced history',
+            handleDeleteAccount,
+            <Ionicons name="trash-outline" size={18} color={colors.error} />,
+          )
+        : null}
 
       {sectionHeader('Theme', 'color-palette-outline')}
       {chips(THEMES, themeMode, (id) => update({ theme: id, themeMode: id }))}
@@ -351,10 +396,10 @@ export default function SettingsScreen({ navigation }: Props) {
       )}
       {row('Privacy policy', PRIVACY_POLICY_URL, () => void openLegalUrl('privacy'))}
       {row('Terms and conditions', TERMS_URL, () => void openLegalUrl('terms'))}
-      {row('Premium — ad-free', isPremium ? 'Premium is active. Thank you!' : 'Remove ads and unlock higher limits', () => navigation.navigate('Premium'))}
+      {row('Plan details', isPremium ? 'All features active.' : 'Free in this release — no ads or charges', () => navigation.navigate('Premium'))}
 
       {sectionHeader('Support', 'help-circle-outline')}
-      {row('Help & support', 'Guides, FAQs and contact', () => showAlert('Help & support', 'For help, email support@pdf-to-word.app with your app version (below) and a description of the problem. Include the error code shown on the progress screen if a conversion failed.'))}
+      {row('Help & support', `Contact ${SUPPORT_EMAIL}`, () => showAlert('Help & support', `For help or data deletion requests, email ${SUPPORT_EMAIL} with your app version (${APP_VERSION}) and a description of the issue.`))}
 
       <Text style={[styles.versionFoot, { color: colors.onSurfaceVariant }]}>
         PDF to Word · Version {APP_VERSION}

@@ -579,15 +579,13 @@ export async function convertPdfToDocx(
       'TOO_LARGE',
       `This PDF is ${(size / 1024 / 1024).toFixed(1)} MB, over the ${
         settings.isPremium ? '500' : '100'
-      } MB limit${settings.isPremium ? '' : ' for free conversions'}.`,
-      settings.isPremium
-        ? 'Split the PDF into smaller parts and convert them separately.'
-        : 'Upgrade to Premium for files up to 500 MB, or split the PDF first.',
+      } MB limit.`,
+      'Split the PDF into smaller parts and convert them separately.',
     );
   }
 
   const bytes = await readFileAsBytes(inputUri);
-  console.log('[pdfToWord] Read input bytes:', bytes.length);
+  if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[pdfToWord] Read input bytes:', bytes.length);
   if (bytes.length === 0) {
     throw new ConversionError('CORRUPT_PDF', 'The selected file is empty.');
   }
@@ -609,9 +607,9 @@ export async function convertPdfToDocx(
       verbosity: 0,
     } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]);
     pdf = await loadingTask.promise;
-    console.log('[pdfToWord] PDF opened, pages:', pdf.numPages);
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[pdfToWord] PDF opened, pages:', pdf.numPages);
   } catch (err) {
-    console.error('[pdfToWord] pdfjs getDocument failed:', err);
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.error('[pdfToWord] pdfjs getDocument failed:', err);
     const message = err instanceof Error ? err.message : '';
     if (/password|encrypted/i.test(message)) {
       throw new ConversionError(
