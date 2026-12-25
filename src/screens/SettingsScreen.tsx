@@ -5,7 +5,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Linking,
   Modal,
@@ -29,10 +28,13 @@ import {
   TERMS_URL,
 } from '../services/firebase';
 import {
+  completeWebRedirectSignIn,
+  formatAuthError,
   signInWithGoogleIdToken,
   signInWithGoogleWeb,
   signOutFirebase,
 } from '../services/firebaseAuth';
+import { showAlert, showConfirm } from '../utils/dialog';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -68,6 +70,7 @@ export default function SettingsScreen({ navigation }: Props) {
   const settings = settingsStore.settings ?? settingsStore ?? {};
   const [modal, setModal] = useState<'privacy' | 'terms' | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [googleRequest, googleResponse, promptGoogleAsync] = Google.useIdTokenAuthRequest({
     webClientId: GOOGLE_OAUTH_CONFIG.webClientId,
@@ -75,28 +78,53 @@ export default function SettingsScreen({ navigation }: Props) {
   });
 
   useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    completeWebRedirectSignIn()
+      .then(() => setAuthError(null))
+      .catch((err: unknown) => {
+        const msg = formatAuthError(err);
+        setAuthError(msg);
+      });
+  }, []);
+
+  useEffect(() => {
     if (googleResponse?.type === 'success') {
       const idToken = googleResponse.params?.id_token;
       if (!idToken) return;
       setAuthBusy(true);
+      setAuthError(null);
       signInWithGoogleIdToken(idToken)
-        .catch((err: any) => {
-          Alert.alert('Google Sign-In failed', err?.message ?? 'Please try again.');
+        .catch((err: unknown) => {
+          const msg = formatAuthError(err);
+          setAuthError(msg);
+          showAlert('Google Sign-In failed', msg);
         })
         .finally(() => setAuthBusy(false));
+    } else if (googleResponse?.type === 'error') {
+      const msg = formatAuthError(googleResponse.error ?? 'Google Sign-In failed.');
+      setAuthError(msg);
+      showAlert('Google Sign-In failed', msg);
     }
   }, [googleResponse]);
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
+    setAuthError(null);
     try {
       if (Platform.OS === 'web') {
         await signInWithGoogleWeb();
       } else {
-        await promptGoogleAsync();
+        const res = await promptGoogleAsync();
+        if (res.type === 'error') {
+          const msg = formatAuthError(res.error ?? 'Google Sign-In failed.');
+          setAuthError(msg);
+          showAlert('Google Sign-In failed', msg);
+        }
       }
-    } catch (err: any) {
-      Alert.alert('Google Sign-In failed', err?.message ?? 'Please try again.');
+    } catch (err: unknown) {
+      const msg = formatAuthError(err);
+      setAuthError(msg);
+      showAlert('Google Sign-In failed', msg);
     } finally {
       setAuthBusy(false);
     }
@@ -104,10 +132,14 @@ export default function SettingsScreen({ navigation }: Props) {
 
   const handleSignOut = async () => {
     setAuthBusy(true);
+    setAuthError(null);
     try {
       await signOutFirebase();
-    } catch (err: any) {
-      Alert.alert('Sign out failed', err?.message ?? 'Please try again.');
+      navigation.reset({ index: 0, routes: [{ name: 'Auth' }] });
+    } catch (err: unknown) {
+      const msg = formatAuthError(err);
+      setAuthError(msg);
+      showAlert('Sign out failed', msg);
     } finally {
       setAuthBusy(false);
     }
@@ -132,7 +164,7 @@ export default function SettingsScreen({ navigation }: Props) {
       const fn = settingsStore.updateSettings ?? settingsStore.setSettings ?? settingsStore.update;
       if (typeof fn === 'function') await fn(patch);
     } catch (e: any) {
-      Alert.alert('Could not save setting', e?.message ?? 'Please try again.');
+      showAlert('Could not save setting', e?.message ?? 'Please try again.');
     }
   };
 
@@ -148,29 +180,27 @@ export default function SettingsScreen({ navigation }: Props) {
         const dir = await fm.pickSaveDirectory();
         if (dir) await update({ saveLocation: typeof dir === 'string' ? dir : dir.uri ?? String(dir) });
       } else {
-        Alert.alert('Save location', `Converted files are currently saved to: ${saveLocation}. Folder selection is not available in this build — use Share or Save on the result screen to move a file.`);
+        showAlert('Save location', `Converted files are currently saved to: ${saveLocation}. Folder selection is not available in this build — use Share or Save on the result screen to move a file.`);
       }
     } catch (e: any) {
-      Alert.alert('Could not change location', e?.message ?? 'Please try again.');
+      showAlert('Could not change location', e?.message ?? 'Please try again.');
     }
   };
 
-  const clearHistory = () => {
-    Alert.alert('Clear conversion history?', 'This removes every history entry from this device. Saved files are not deleted.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear', style: 'destructive',
-        onPress: async () => {
-          try {
-            const clear = historyStore.clearAll ?? historyStore.clearHistory ?? historyStore.clear;
-            if (typeof clear === 'function') await clear();
-            Alert.alert('Done', 'Conversion history has been cleared.');
-          } catch (e: any) {
-            Alert.alert('Could not clear history', e?.message ?? 'Please try again.');
-          }
-        },
-      },
-    ]);
+  const clearHistory = async () => {
+    const confirmed = await showConfirm(
+      'Clear conversion history?',
+      'This removes every history entry from this device. Saved files are not deleted.',
+      { confirmText: 'Clear', destructive: true },
+    );
+    if (!confirmed) return;
+    try {
+      const clear = historyStore.clearAll ?? historyStore.clearHistory ?? historyStore.clear;
+      if (typeof clear === 'function') await clear();
+      showAlert('Done', 'Conversion history has been cleared.');
+    } catch (e: any) {
+      showAlert('Could not clear history', e?.message ?? 'Please try again.');
+    }
   };
 
   const sectionHeader = (label: string, icon: React.ComponentProps<typeof Ionicons>['name']) => (
@@ -180,20 +210,35 @@ export default function SettingsScreen({ navigation }: Props) {
     </View>
   );
 
-  const row = (label: string, hint?: string, onPress?: () => void, right?: React.ReactNode) => (
-    <TouchableOpacity
-      key={label}
-      onPress={onPress}
-      disabled={!onPress}
-      activeOpacity={0.85}
-      style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.rowLabel, { color: colors.onSurface }]}>{label}</Text>
-        {hint ? <Text style={[styles.rowHint, { color: colors.onSurfaceVariant }]}>{hint}</Text> : null}
-      </View>
-      {right ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={colors.onSurfaceVariant} /> : null)}
-    </TouchableOpacity>
-  );
+  const row = (label: string, hint?: string, onPress?: () => void, right?: React.ReactNode) => {
+    const inner = (
+      <>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.rowLabel, { color: colors.onSurface }]}>{label}</Text>
+          {hint ? <Text style={[styles.rowHint, { color: colors.onSurfaceVariant }]}>{hint}</Text> : null}
+        </View>
+        {right ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={colors.onSurfaceVariant} /> : null)}
+      </>
+    );
+    if (!onPress) {
+      return (
+        <View
+          key={label}
+          style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+          {inner}
+        </View>
+      );
+    }
+    return (
+      <TouchableOpacity
+        key={label}
+        onPress={onPress}
+        activeOpacity={0.85}
+        style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }, shadows.small]}>
+        {inner}
+      </TouchableOpacity>
+    );
+  };
 
   const chips = (options: { id: string; label: string }[], current: string, onPick: (id: string) => void) => (
     <View style={styles.chips}>
@@ -281,6 +326,12 @@ export default function SettingsScreen({ navigation }: Props) {
           </>
         )}
       </View>
+      {authError ? (
+        <View style={[styles.authErrorBox, { backgroundColor: colors.errorContainer, borderColor: colors.error }]}>
+          <Ionicons name="alert-circle" size={16} color={colors.error} style={{ marginRight: 8, marginTop: 1 }} />
+          <Text style={[styles.authErrorText, { color: colors.error }]}>{authError}</Text>
+        </View>
+      ) : null}
 
       {sectionHeader('Theme', 'color-palette-outline')}
       {chips(THEMES, themeMode, (id) => update({ theme: id, themeMode: id }))}
@@ -303,7 +354,7 @@ export default function SettingsScreen({ navigation }: Props) {
       {row('Premium — ad-free', isPremium ? 'Premium is active. Thank you!' : 'Remove ads and unlock higher limits', () => navigation.navigate('Premium'))}
 
       {sectionHeader('Support', 'help-circle-outline')}
-      {row('Help & support', 'Guides, FAQs and contact', () => Alert.alert('Help & support', 'For help, email support@pdf-to-word.app with your app version (below) and a description of the problem. Include the error code shown on the progress screen if a conversion failed.'))}
+      {row('Help & support', 'Guides, FAQs and contact', () => showAlert('Help & support', 'For help, email support@pdf-to-word.app with your app version (below) and a description of the problem. Include the error code shown on the progress screen if a conversion failed.'))}
 
       <Text style={[styles.versionFoot, { color: colors.onSurfaceVariant }]}>
         PDF to Word · Version {APP_VERSION}
@@ -379,5 +430,19 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  authErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: -2,
+    marginBottom: 8,
+  },
+  authErrorText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
   },
 });

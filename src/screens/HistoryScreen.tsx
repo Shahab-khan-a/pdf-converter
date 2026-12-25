@@ -3,7 +3,7 @@
 // (Alert.prompt is iOS-only, so Android gets a real dialog). Clear All
 // asks for confirmation first.
 import React, { useState } from 'react';
-import { Alert, FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useHistory } from '../store/AppContext';
@@ -12,6 +12,7 @@ import FileRow from '../components/FileRow';
 import * as fileManager from '../services/fileManager';
 import { formatSize } from './FilePickerScreen';
 import { historyItemToFile } from '../types';
+import { showAlert, showConfirm } from '../utils/dialog';
 
 type Props = { navigation: any };
 
@@ -33,71 +34,82 @@ export default function HistoryScreen({ navigation }: Props) {
     const file = historyItemToFile(item);
     try {
       const open = (fileManager as any).openFile;
-      if (typeof open === 'function') await open(file.uri);
-      else Alert.alert('Cannot open', 'No file opener is available in this build.');
+      if (typeof open === 'function') {
+        const res = await open(file.uri, file.name);
+        if (res === 'preview-docx' && typeof fileManager.saveToDownloads === 'function') {
+          await fileManager.saveToDownloads(file.uri, file.name);
+        }
+      } else {
+        showAlert('Cannot open', 'No file opener is available in this build.');
+      }
     } catch (e: any) {
-      Alert.alert('Could not open file', e?.message ?? 'The file may have been moved or deleted.');
+      showAlert('Could not open file', e?.message ?? 'The file may have been moved or deleted.');
     }
   };
   const shareItem = async (item: any) => {
     const file = historyItemToFile(item);
     try {
       const share = (fileManager as any).shareFile;
-      if (typeof share === 'function') await share(file.uri, file.name);
-      else Alert.alert('Cannot share', 'Sharing is not available in this build.');
+      if (typeof share === 'function') {
+        const res = await share(file.uri, file.name);
+        if (res === 'unsupported') {
+          await fileManager.saveToDownloads(file.uri, file.name);
+        }
+      } else {
+        showAlert('Cannot share', 'Sharing is not available in this build.');
+      }
     } catch (e: any) {
-      Alert.alert('Could not share file', e?.message ?? 'Please try again.');
+      showAlert('Could not share file', e?.message ?? 'Please try again.');
     }
   };
-  const deleteItem = (item: any) => {
+  const deleteItem = async (item: any) => {
     const file = historyItemToFile(item);
-    Alert.alert('Delete?', `"${file.name}" will be removed from history and storage.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete', style: 'destructive',
-        onPress: async () => {
-          try {
-            const remove = historyStore.removeItem ?? historyStore.removeHistory ?? historyStore.deleteItem;
-            if (typeof remove === 'function') await remove(item.id);
-            const del = (fileManager as any).deleteFile;
-            if (typeof del === 'function' && file.uri) await del(file.uri);
-          } catch (e: any) {
-            Alert.alert('Could not delete', e?.message ?? 'Please try again.');
-          }
-        },
-      },
-    ]);
+    const confirmed = await showConfirm(
+      'Delete?',
+      `"${file.name}" will be removed from history and storage.`,
+      { confirmText: 'Delete', destructive: true },
+    );
+    if (!confirmed) return;
+    try {
+      const remove = historyStore.removeItem ?? historyStore.removeHistory ?? historyStore.deleteItem;
+      if (typeof remove === 'function') await remove(item.id);
+      const del = (fileManager as any).deleteFile;
+      if (typeof del === 'function' && file.uri) await del(file.uri);
+    } catch (e: any) {
+      showAlert('Could not delete', e?.message ?? 'Please try again.');
+    }
   };
   const confirmRename = async () => {
     const name = renameValue.trim();
     if (!name || !renameTarget) { setRenameTarget(null); return; }
-    if (/[/\\:*?"<>|]/.test(name)) { Alert.alert('Invalid name', 'The name cannot contain / \\ : * ? " < > |'); return; }
+    if (/[/\\:*?"<>|]/.test(name)) { showAlert('Invalid name', 'The name cannot contain / \\ : * ? " < > |'); return; }
     try {
-      const rename = historyStore.renameItem ?? historyStore.renameHistory ?? historyStore.rename;
-      if (typeof rename === 'function') await rename(renameTarget.id, name);
       const targetUri = historyItemToFile(renameTarget).uri;
+      let newUri: string | undefined;
       const fmRename = (fileManager as any).renameFile;
-      if (typeof fmRename === 'function' && targetUri) await fmRename(targetUri, name);
+      if (typeof fmRename === 'function' && targetUri) {
+        newUri = await fmRename(targetUri, name);
+      }
+      const rename = historyStore.renameItem ?? historyStore.renameHistory ?? historyStore.rename;
+      if (typeof rename === 'function') await rename(renameTarget.id, name, newUri);
     } catch (e: any) {
-      Alert.alert('Could not rename', e?.message ?? 'Please try again.');
+      showAlert('Could not rename', e?.message ?? 'Please try again.');
     } finally { setRenameTarget(null); }
   };
-  const clearAll = () => {
+  const clearAll = async () => {
     if (history.length === 0) return;
-    Alert.alert('Clear all history?', 'This removes every history entry. Converted files already saved on your device are not deleted by this.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear all', style: 'destructive',
-        onPress: async () => {
-          try {
-            const clear = historyStore.clearAll ?? historyStore.clearHistory ?? historyStore.clear;
-            if (typeof clear === 'function') await clear();
-          } catch (e: any) {
-            Alert.alert('Could not clear history', e?.message ?? 'Please try again.');
-          }
-        },
-      },
-    ]);
+    const confirmed = await showConfirm(
+      'Clear all history?',
+      'This removes every history entry. Converted files already saved on your device are not deleted by this.',
+      { confirmText: 'Clear all', destructive: true },
+    );
+    if (!confirmed) return;
+    try {
+      const clear = historyStore.clearAll ?? historyStore.clearHistory ?? historyStore.clear;
+      if (typeof clear === 'function') await clear();
+    } catch (e: any) {
+      showAlert('Could not clear history', e?.message ?? 'Please try again.');
+    }
   };
 
   return (

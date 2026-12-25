@@ -78,12 +78,13 @@ export async function renameHistoryInFirestore(
   uid: string,
   id: string,
   newName: string,
+  newUri?: string,
 ): Promise<void> {
   try {
     const db = getFirebaseDb();
-    await updateDoc(doc(db, 'users', uid, 'history', id), {
-      outputName: newName,
-    });
+    const patch: Record<string, string> = { outputName: newName };
+    if (newUri) patch.outputUri = newUri;
+    await updateDoc(doc(db, 'users', uid, 'history', id), patch);
   } catch {
     // Ignore sync errors when offline.
   }
@@ -101,12 +102,15 @@ export async function deleteHistoryFromFirestore(uid: string, id: string): Promi
 export async function clearHistoryInFirestore(uid: string): Promise<void> {
   try {
     const db = getFirebaseDb();
-    const q = query(collection(db, 'users', uid, 'history'), limit(MAX_CLOUD_HISTORY));
-    const snap = await getDocs(q);
-    if (snap.empty) return;
-    const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+    while (true) {
+      const q = query(collection(db, 'users', uid, 'history'), limit(MAX_CLOUD_HISTORY));
+      const snap = await getDocs(q);
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      if (snap.size < MAX_CLOUD_HISTORY) break;
+    }
   } catch {
     // Ignore sync errors when offline.
   }

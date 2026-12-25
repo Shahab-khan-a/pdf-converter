@@ -4,11 +4,12 @@
 // not wired in this build, so it says so plainly and points at the setup
 // step. Restore Purchases explains the same honestly.
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useSettings } from '../store/AppContext';
 import PrimaryButton from '../components/PrimaryButton';
+import { showAlert } from '../utils/dialog';
 
 type Props = { navigation: any };
 
@@ -25,7 +26,7 @@ const ROWS: { feature: string; free: string; premium: string }[] = [
   { feature: 'Batch conversion', free: '—', premium: '✓' },
   { feature: 'Advanced OCR (Urdu / Arabic)', free: '—', premium: '✓' },
   { feature: 'Large documents', free: 'Up to 10 MB', premium: 'Up to 200 MB' },
-  { feature: 'All PDF tools', free: 'Basic tools', premium: 'All 20 tools' },
+  { feature: 'All PDF tools', free: 'Basic tools', premium: 'All tools' },
   { feature: 'Advertisements', free: 'Reasonable banners', premium: 'None — ad-free' },
 ];
 
@@ -36,17 +37,15 @@ export default function PremiumScreen({ navigation }: Props) {
   const isPremium = Boolean(settingsStore.settings?.isPremium ?? settingsStore.isPremium ?? false);
 
   const subscribe = () => {
-    Alert.alert(
+    showAlert(
       'Purchases not set up yet',
       'In-app purchases are not configured in this build. To enable Premium, connect Google Play Billing (product IDs premium_monthly / premium_yearly) in Play Console and wire the billing library — no payment has been taken.',
-      [{ text: 'OK' }],
     );
   };
   const restore = () => {
-    Alert.alert(
+    showAlert(
       'Restore purchases',
       'Purchases are not configured in this build yet, so there is nothing to restore. Once Play Billing is connected, restored Premium access will appear here automatically.',
-      [{ text: 'OK' }],
     );
   };
 

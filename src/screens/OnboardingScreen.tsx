@@ -2,13 +2,14 @@
 // Get Started (or Skip) persists the seen flag via useSettings() and routes to Home.
 import React, { useRef, useState } from 'react';
 import {
-  Alert, Dimensions, FlatList, StyleSheet, Text, TouchableOpacity, View,
+  Dimensions, FlatList, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useSettings } from '../store/AppContext';
 import PrimaryButton from '../components/PrimaryButton';
+import { showAlert } from '../utils/dialog';
 
 type Props = { navigation: any };
 
@@ -67,7 +68,7 @@ export default function OnboardingScreen({ navigation }: Props) {
         if (typeof update === 'function') await update({ hasSeenOnboarding: true });
       }
     } catch (e: any) {
-      Alert.alert('Could not save preference', e?.message ?? 'Continuing anyway — onboarding may show again next launch.');
+      showAlert('Could not save preference', e?.message ?? 'Continuing anyway — onboarding may show again next launch.');
     }
     navigation.replace('Home');
   };

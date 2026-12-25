@@ -1,15 +1,15 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { useSettings } from '../store/AppContext';
+import { useAuth } from '../store/AppContext';
 import { useTheme } from '../theme';
 import type { RootStackParamList } from './types';
 
 // Screens are implemented in src/screens/ (Stage 1). This navigator only
 // wires them together with typed params; it contains no conversion logic.
 import SplashScreen from '../screens/SplashScreen';
-import OnboardingScreen from '../screens/OnboardingScreen';
+import AuthScreen from '../screens/AuthScreen';
 import HomeScreen from '../screens/HomeScreen';
 import FilePickerScreen from '../screens/FilePickerScreen';
 import ConversionSettingsScreen from '../screens/ConversionSettingsScreen';
@@ -28,22 +28,25 @@ const SPLASH_DURATION_MS = 1800;
 type SplashProps = NativeStackScreenProps<RootStackParamList, 'Splash'>;
 
 /**
- * Splash route wrapper: the splash timing / routing decision lives in the
- * navigator, not in the Splash screen. After a short brand moment the user
- * goes to Home if onboarding was already seen, otherwise to Onboarding.
+ * Splash route wrapper: after a short brand moment AND once Firebase Auth has
+ * resolved any persisted session, route to Home if signed in or Auth otherwise.
  */
 function SplashRoute({ navigation }: SplashProps): React.JSX.Element {
-  const { settings } = useSettings();
+  const { user, authLoaded } = useAuth();
+  const [minDelayDone, setMinDelayDone] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      navigation.replace(settings.hasSeenOnboarding ? 'Home' : 'Onboarding');
+      setMinDelayDone(true);
     }, SPLASH_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [navigation, settings.hasSeenOnboarding]);
+  }, []);
 
-  // SplashScreen's Props accept only `navigation` (it also routes onward
-  // itself as a fallback); the navigator timer above is the primary routing.
+  useEffect(() => {
+    if (!minDelayDone || !authLoaded) return;
+    navigation.replace(user ? 'Home' : 'Auth');
+  }, [minDelayDone, authLoaded, user, navigation]);
+
   return <SplashScreen navigation={navigation} />;
 }
 
@@ -70,8 +73,8 @@ export default function AppNavigator(): React.JSX.Element {
         options={{ headerShown: false }}
       />
       <Stack.Screen
-        name="Onboarding"
-        component={OnboardingScreen}
+        name="Auth"
+        component={AuthScreen}
         options={{ headerShown: false }}
       />
       <Stack.Screen

@@ -3,7 +3,6 @@
 // fileManager.saveToDownloads (SAF). Convert Another returns to Home.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   Image,
   Linking,
@@ -22,6 +21,7 @@ import { PdfMiniDoc, WordMiniDoc } from '../components/DocIllustration';
 import * as fileManager from '../services/fileManager';
 import { getFileSize, readFileAsBytes } from '../services/pdfIo';
 import { formatSize } from './FilePickerScreen';
+import { showAlert } from '../utils/dialog';
 
 type Props = { navigation: any; route: any };
 
@@ -108,8 +108,8 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
   }, [route?.params?.outputs, uri]);
 
   const guard = (targetUri = uri) => {
-    if (!targetUri) { Alert.alert('File unavailable', 'No output file was passed to this screen.'); return false; }
-    if (exists === false && targetUri === uri) { Alert.alert('File not found', 'The converted file could not be found. Please convert again.'); return false; }
+    if (!targetUri) { showAlert('File unavailable', 'No output file was passed to this screen.'); return false; }
+    if (exists === false && targetUri === uri) { showAlert('File not found', 'The converted file could not be found. Please convert again.'); return false; }
     return true;
   };
 
@@ -128,9 +128,9 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       }
       const Sharing = require('expo-sharing');
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(targetUri);
-      else Alert.alert('Cannot open', 'No app on this device can open this file type.');
+      else showAlert('Cannot open', 'No app on this device can open this file type.');
     } catch (e: any) {
-      Alert.alert('Could not open file', e?.message ?? 'Try sharing it to an app that can open it.');
+      showAlert('Could not open file', e?.message ?? 'Try sharing it to an app that can open it.');
     } finally { setBusy(false); }
   };
 
@@ -149,9 +149,9 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       }
       const Sharing = require('expo-sharing');
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(targetUri);
-      else Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
+      else showAlert('Sharing unavailable', 'Sharing is not available on this device.');
     } catch (e: any) {
-      Alert.alert('Could not share file', e?.message ?? 'Please try again.');
+      showAlert('Could not share file', e?.message ?? 'Please try again.');
     } finally { setBusy(false); }
   };
 
@@ -163,15 +163,15 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       if (typeof fm.saveToDownloads === 'function') {
         const saved = await fm.saveToDownloads(targetUri, targetName);
         if (saved === '') return; // User cancelled Save As dialog.
-        Alert.alert('Saved', saved ? `Saved to Downloads${typeof saved === 'string' ? `: ${saved}` : '.'}` : 'Saved to Downloads.');
+        showAlert('Saved', saved ? `Saved to Downloads${typeof saved === 'string' ? `: ${saved}` : '.'}` : 'Saved to Downloads.');
         return;
       }
       const FileSystem = require('expo-file-system');
       const dest = `${FileSystem.documentDirectory}${targetName}`;
       await FileSystem.copyAsync({ from: targetUri, to: dest });
-      Alert.alert('Saved', `Saved to the app folder as ${targetName}. Use Share to move it elsewhere.`);
+      showAlert('Saved', `Saved to the app folder as ${targetName}. Use Share to move it elsewhere.`);
     } catch (e: any) {
-      Alert.alert('Could not save file', e?.message ?? 'Please try Share instead.');
+      showAlert('Could not save file', e?.message ?? 'Please try Share instead.');
     } finally { setBusy(false); }
   };
 
@@ -188,13 +188,13 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
       if (items.length === 0) return;
       if (typeof fileManager.saveMultipleToDownloads === 'function') {
         const count = await fileManager.saveMultipleToDownloads(items);
-        if (count > 0) Alert.alert('Saved', `Saved ${count} file${count === 1 ? '' : 's'} to Downloads.`);
+        if (count > 0) showAlert('Saved', `Saved ${count} file${count === 1 ? '' : 's'} to Downloads.`);
       } else {
         for (const it of items) await fileManager.saveToDownloads(it.uri, it.fileName);
-        Alert.alert('Saved', `Saved ${items.length} files.`);
+        showAlert('Saved', `Saved ${items.length} files.`);
       }
     } catch (e: any) {
-      Alert.alert('Could not save files', e?.message ?? 'Please try saving each file individually.');
+      showAlert('Could not save files', e?.message ?? 'Please try saving each file individually.');
     } finally { setBusy(false); }
   };
 
@@ -212,10 +212,10 @@ export default function ConversionCompleteScreen({ navigation, route }: Props) {
         await navigator.clipboard.writeText(text);
         setCopiedNotice(true);
       } else {
-        Alert.alert('Copy unavailable', 'Clipboard access is blocked in this browser.');
+        showAlert('Copy unavailable', 'Clipboard access is blocked in this browser.');
       }
     } catch (e: any) {
-      Alert.alert('Could not copy', e?.message ?? 'Please try again.');
+      showAlert('Could not copy', e?.message ?? 'Please try again.');
     }
   };
 

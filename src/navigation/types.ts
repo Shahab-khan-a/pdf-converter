@@ -14,7 +14,7 @@ import type {
  */
 export type RootStackParamList = {
   Splash: undefined;
-  Onboarding: undefined;
+  Auth: undefined;
   Home: undefined;
   FilePicker: { tool: ToolId };
   ConversionSettings: { tool: ToolId; files: PickedFile[] };
@@ -23,7 +23,7 @@ export type RootStackParamList = {
     files: PickedFile[];
     settings: ConversionSettings;
   };
-  ConversionComplete: { result: HistoryItem };
+  ConversionComplete: { tool?: string; result: HistoryItem; outputs?: HistoryItem[] };
   History: undefined;
   Premium: undefined;
   Settings: undefined;

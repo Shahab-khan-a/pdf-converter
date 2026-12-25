@@ -5,7 +5,7 @@
 // Convert navigates to ConversionProgress with { tool, files, settings }.
 import React, { useState } from 'react';
 import {
-  Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
@@ -13,6 +13,7 @@ import PrimaryButton from '../components/PrimaryButton';
 import { PdfMiniDoc } from '../components/DocIllustration';
 import type { ConversionMode, ConversionSettings, PickedFile, ToolId } from '../types';
 import { formatSize } from './FilePickerScreen';
+import { showAlert } from '../utils/dialog';
 
 type Props = { navigation: any; route: any };
 
@@ -60,15 +61,15 @@ export default function ConversionSettingsScreen({ navigation, route }: Props) {
 
   const convert = () => {
     const name = outputName.trim();
-    if (!name) { Alert.alert('Output name required', 'Enter a name for the converted file.'); return; }
-    if (/[/\\:*?"<>|]/.test(name)) { Alert.alert('Invalid name', 'The file name cannot contain / \\ : * ? " < > |'); return; }
+    if (!name) { showAlert('Output name required', 'Enter a name for the converted file.'); return; }
+    if (/[/\\:*?"<>|]/.test(name)) { showAlert('Invalid name', 'The file name cannot contain / \\ : * ? " < > |'); return; }
     if (tool === 'protect-pdf' && password.length < 4) {
-      Alert.alert('Password too short', 'Enter a password of at least 4 characters.'); return;
+      showAlert('Password too short', 'Enter a password of at least 4 characters.'); return;
     }
     if (tool === 'watermark-pdf' && !watermarkText.trim()) {
-      Alert.alert('Watermark text required', 'Enter the text to stamp on each page.'); return;
+      showAlert('Watermark text required', 'Enter the text to stamp on each page.'); return;
     }
-    if (files.length === 0) { Alert.alert('No file selected', 'Go back and pick a file first.'); return; }
+    if (files.length === 0) { showAlert('No file selected', 'Go back and pick a file first.'); return; }
 
     const settings = {
       mode: isPdfToWord || isOcrTool ? (isOcrTool ? 'ocr' : mode) : 'editable',

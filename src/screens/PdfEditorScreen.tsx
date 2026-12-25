@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   PanResponder,
   Platform,
@@ -24,6 +23,7 @@ import {
 import { trackAnalyticsEvent } from '../services/firebase';
 import { useHistory } from '../store/AppContext';
 import { useTheme } from '../theme';
+import { showAlert } from '../utils/dialog';
 import type {
   PdfEditItem,
   PdfHighlightEdit,
@@ -736,7 +736,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
   const handleSave = async () => {
     finishActiveText();
     if (nonEmptyEdits.length === 0) {
-      Alert.alert('No edits yet', 'Tap on the page to add text, highlights, or drawings first.');
+      showAlert('No edits yet', 'Tap on the page to add text, highlights, or drawings first.');
       return;
     }
     setSaving(true);
@@ -776,7 +776,7 @@ export default function PdfEditorScreen({ navigation, route }: Props): React.JSX
       };
       navigation.replace('ConversionComplete', { result: completeResult });
     } catch (e: any) {
-      Alert.alert('Could not save PDF', e?.message ?? 'Please try again.');
+      showAlert('Could not save PDF', e?.message ?? 'Please try again.');
     } finally {
       setSaving(false);
     }

@@ -5,7 +5,7 @@
 // and Recent Files shown below when conversions exist.
 import React from 'react';
 import {
-  Alert, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View,
+  FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +21,7 @@ import {
 } from '../components/DocIllustration';
 import { historyItemToFile, type ToolId } from '../types';
 import * as fileManager from '../services/fileManager';
+import { showAlert, showConfirm } from '../utils/dialog';
 
 type Props = { navigation: any };
 
@@ -62,40 +63,50 @@ export default function HomeScreen({ navigation }: Props) {
     const file = historyItemToFile(item);
     try {
       const open = (fileManager as any).openFile;
-      if (typeof open === 'function') await open(file.uri);
-      else Alert.alert('Cannot open', 'No file opener is available in this build.');
+      if (typeof open === 'function') {
+        const res = await open(file.uri, file.name);
+        if (res === 'preview-docx' && typeof fileManager.saveToDownloads === 'function') {
+          await fileManager.saveToDownloads(file.uri, file.name);
+        }
+      } else {
+        showAlert('Cannot open', 'No file opener is available in this build.');
+      }
     } catch (e: any) {
-      Alert.alert('Could not open file', e?.message ?? 'The file may have been moved or deleted.');
+      showAlert('Could not open file', e?.message ?? 'The file may have been moved or deleted.');
     }
   };
   const handleShare = async (item: any) => {
     const file = historyItemToFile(item);
     try {
       const share = (fileManager as any).shareFile;
-      if (typeof share === 'function') await share(file.uri, file.name);
-      else Alert.alert('Cannot share', 'Sharing is not available in this build.');
+      if (typeof share === 'function') {
+        const res = await share(file.uri, file.name);
+        if (res === 'unsupported') {
+          await fileManager.saveToDownloads(file.uri, file.name);
+        }
+      } else {
+        showAlert('Cannot share', 'Sharing is not available in this build.');
+      }
     } catch (e: any) {
-      Alert.alert('Could not share file', e?.message ?? 'Please try again.');
+      showAlert('Could not share file', e?.message ?? 'Please try again.');
     }
   };
-  const handleDelete = (item: any) => {
+  const handleDelete = async (item: any) => {
     const file = historyItemToFile(item);
-    Alert.alert('Delete file?', `"${file.name}" will be removed from history and storage.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete', style: 'destructive',
-        onPress: async () => {
-          try {
-            const remove = historyStore.removeItem ?? historyStore.removeHistory ?? historyStore.deleteItem;
-            if (typeof remove === 'function') await remove(item.id);
-            const del = (fileManager as any).deleteFile;
-            if (typeof del === 'function' && file.uri) await del(file.uri);
-          } catch (e: any) {
-            Alert.alert('Could not delete', e?.message ?? 'Please try again.');
-          }
-        },
-      },
-    ]);
+    const confirmed = await showConfirm(
+      'Delete file?',
+      `"${file.name}" will be removed from history and storage.`,
+      { confirmText: 'Delete', destructive: true },
+    );
+    if (!confirmed) return;
+    try {
+      const remove = historyStore.removeItem ?? historyStore.removeHistory ?? historyStore.deleteItem;
+      if (typeof remove === 'function') await remove(item.id);
+      const del = (fileManager as any).deleteFile;
+      if (typeof del === 'function' && file.uri) await del(file.uri);
+    } catch (e: any) {
+      showAlert('Could not delete', e?.message ?? 'Please try again.');
+    }
   };
 
   const bg = isDark ? colors.background : '#F3F7FF';

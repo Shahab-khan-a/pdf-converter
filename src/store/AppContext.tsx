@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Localization from 'expo-localization';
 
 import {
+  completeWebRedirectSignIn,
   subscribeAuthState,
   type FirebaseUserSummary,
 } from '../services/firebaseAuth';
@@ -88,7 +89,7 @@ export interface HistoryContextValue {
   ) => HistoryItem;
   removeHistory: (id: string) => void;
   clearHistory: () => void;
-  renameHistory: (id: string, newName: string) => void;
+  renameHistory: (id: string, newName: string, newUri?: string) => void;
 }
 
 const noopHistory: HistoryContextValue = {
@@ -126,6 +127,9 @@ export function AuthProvider({
   const [authLoaded, setAuthLoaded] = useState(false);
 
   useEffect(() => {
+    void completeWebRedirectSignIn().catch(() => {
+      // Redirect errors are surfaced inside SettingsScreen when triggered there.
+    });
     const unsub = subscribeAuthState((nextUser) => {
       setUser(nextUser);
       setAuthLoaded(true);
@@ -251,18 +255,20 @@ export function HistoryProvider({
     }
   }, []);
 
-  const renameHistory = useCallback((id: string, newName: string) => {
+  const renameHistory = useCallback((id: string, newName: string, newUri?: string) => {
     const trimmed = newName.trim();
     if (!trimmed) {
       return;
     }
     setHistory((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, outputName: trimmed } : item,
+        item.id === id
+          ? { ...item, outputName: trimmed, ...(newUri ? { outputUri: newUri } : {}) }
+          : item,
       ),
     );
     if (userUidRef.current) {
-      void renameHistoryInFirestore(userUidRef.current, id, trimmed);
+      void renameHistoryInFirestore(userUidRef.current, id, trimmed, newUri);
     }
   }, []);
 

@@ -1,20 +1,16 @@
-// SplashScreen — branded logo, app name, fade/scale animation, then routes onward.
-// Navigates to Onboarding on first launch, otherwise Home, after ~1.2s.
+// SplashScreen — branded logo, app name, and fade/scale animation.
+// Routing (Home when signed in, Auth otherwise) is handled by SplashRoute in AppNavigator.
 import React, { useEffect, useRef } from 'react';
 import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
-import { useSettings } from '../store/AppContext';
 
-type Props = { navigation: any };
+type Props = { navigation?: any };
 
-export default function SplashScreen({ navigation }: Props) {
+export default function SplashScreen(_props: Props) {
   const { colors } = useTheme();
-  const settingsStore: any = useSettings?.() ?? {};
-  const settings = settingsStore.settings ?? settingsStore ?? {};
   const fade = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.85)).current;
-  const done = useRef(false);
 
   useEffect(() => {
     const useNativeDriver = Platform.OS !== 'web';
@@ -22,23 +18,7 @@ export default function SplashScreen({ navigation }: Props) {
       Animated.timing(fade, { toValue: 1, duration: 650, useNativeDriver }),
       Animated.spring(scale, { toValue: 1, friction: 6, tension: 80, useNativeDriver }),
     ]).start();
-
-    const timer = setTimeout(() => {
-      if (done.current) return;
-      done.current = true;
-      let seen = false;
-      try {
-        seen = Boolean(
-          settings.onboardingSeen ?? settings.hasSeenOnboarding ?? settings.seenOnboarding ?? false,
-        );
-      } catch {
-        seen = false;
-      }
-      navigation.replace(seen ? 'Home' : 'Onboarding');
-    }, 1200);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fade, scale]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.primary }]}>
