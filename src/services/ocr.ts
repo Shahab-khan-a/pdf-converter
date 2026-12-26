@@ -176,8 +176,8 @@ export function setCanvasFactory(factory: CanvasFactory | null): void {
 function renderUnavailableError(): ConversionError {
   return new ConversionError(
     'RENDER_UNAVAILABLE',
-    'This device build cannot render PDF pages to images, so on-device OCR is unavailable here.',
-    'Use a development build with a canvas implementation, or enable Cloud OCR in Settings (your document is only uploaded with your explicit consent).',
+    'PDF page rendering to JPG/PNG images is not available in this mobile build because no native canvas/WebView renderer is linked.',
+    'Use the web version or add a native WebView/canvas renderer (e.g. react-native-webview) and rebuild the app.',
   );
 }
 
@@ -222,30 +222,36 @@ export async function renderPageToImage(
   }
 
   // 2) Node (tests / backend tooling): optional `canvas` package.
-  try {
-    // Dynamic import so bundlers do not include node-canvas in the app.
-    // @ts-expect-error - optional Node-only dependency, absent in the app
-    const canvasPkg = (await import(/* webpackIgnore: true */ 'canvas')) as unknown as {
-      createCanvas: (w: number, h: number) => {
-        getContext: (kind: string) => unknown;
-        toDataURL: (type?: string) => string;
-        width: number;
-        height: number;
+  // Guarded so Metro never emits `require(undefined)` in Android/iOS bundles.
+  const isNode =
+    typeof process !== 'undefined' &&
+    typeof (process as { versions?: { node?: string } }).versions?.node === 'string';
+  if (isNode) {
+    try {
+      // eslint-disable-next-line no-eval
+      const nodeRequire = eval('require') as (id: string) => unknown;
+      const canvasPkg = nodeRequire('canvas') as {
+        createCanvas: (w: number, h: number) => {
+          getContext: (kind: string) => unknown;
+          toDataURL: (type?: string) => string;
+          width: number;
+          height: number;
+        };
       };
-    };
-    const canvas = canvasPkg.createCanvas(
-      Math.floor(viewport.width),
-      Math.floor(viewport.height),
-    );
-    const context = canvas.getContext('2d');
-    await page.render({ canvasContext: context, viewport }).promise;
-    return {
-      dataUrl: canvas.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png'),
-      width: canvas.width,
-      height: canvas.height,
-    };
-  } catch {
-    // Not a Node environment, or `canvas` is not installed — fall through.
+      const canvas = canvasPkg.createCanvas(
+        Math.floor(viewport.width),
+        Math.floor(viewport.height),
+      );
+      const context = canvas.getContext('2d');
+      await page.render({ canvasContext: context, viewport }).promise;
+      return {
+        dataUrl: canvas.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png'),
+        width: canvas.width,
+        height: canvas.height,
+      };
+    } catch {
+      // `canvas` is not installed in this Node environment — fall through.
+    }
   }
 
   // 3) React Native dev build with a registered canvas factory.
